@@ -1,0 +1,4 @@
+# Allow newer GitHub-hosted standard runner labels introduced after actionlint v1.7.7.
+self-hosted-runner:
+  labels:
+    - macos-15-intel

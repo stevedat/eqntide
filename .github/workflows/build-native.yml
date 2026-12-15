@@ -87,21 +87,25 @@ jobs:
           if ($desktop.ExitCode -ne 0) { exit $desktop.ExitCode }
       - name: macOS executable smoke
         if: runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           host_arch="$(uname -m)"
-          if [[ ("${host_arch}" == "x86_64" && "${{ matrix.target }}" == "x86_64-apple-darwin") || ("${host_arch}" == "arm64" && "${{ matrix.target }}" == "aarch64-apple-darwin") ]]; then
-            ./target/${{ matrix.target }}/release/eqntide-cli --version
-            ./target/${{ matrix.target }}/release/eqntide-desktop --version
+          if [[ ("${host_arch}" == "x86_64" && "${TARGET}" == "x86_64-apple-darwin") || ("${host_arch}" == "arm64" && "${TARGET}" == "aarch64-apple-darwin") ]]; then
+            "./target/${TARGET}/release/eqntide-cli" --version
+            "./target/${TARGET}/release/eqntide-desktop" --version
           else
-            file "./target/${{ matrix.target }}/release/eqntide-cli" "./target/${{ matrix.target }}/release/eqntide-desktop"
+            file "./target/${TARGET}/release/eqntide-cli" "./target/${TARGET}/release/eqntide-desktop"
           fi
       - name: Package macOS (.app, .tar.gz, .dmg)
         if: runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          python scripts/packaging/package_native.py --target ${{ matrix.target }} --format all
+          python scripts/packaging/package_native.py --target "${TARGET}" --format all
           release_version="$(python scripts/packaging/package_native.py --print-version)"
           arch_label="arm64"
-          if [[ "${{ matrix.target }}" == x86_64-* ]]; then arch_label="x64"; fi
+          if [[ "${TARGET}" == x86_64-* ]]; then arch_label="x64"; fi
           dmg_path="dist/macos/${release_version}/eqntide-${release_version}-macos-${arch_label}.dmg"
           hdiutil verify "${dmg_path}"
           mount_dir="$(mktemp -d)"

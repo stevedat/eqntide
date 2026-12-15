@@ -76,11 +76,10 @@ fn is_excluded(path: &Path, exclude_dir: Option<&Path>) -> bool {
         )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn collect_docx_files_breaks_symlink_cycles_without_stack_overflow() {
         use std::os::unix::fs::symlink;
