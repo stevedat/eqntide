@@ -437,14 +437,16 @@ fn open_allowlisted_stream(
     cancel: &Arc<AtomicBool>,
     policy: DownloadPolicy,
 ) -> Result<(Box<dyn Read + Send>, Option<u64>), DownloadError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let mut builder = ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(IO_TIMEOUT))
-        .timeout_recv_body(Some(IO_TIMEOUT))
-        .build()
-        .into();
+        .timeout_recv_body(Some(IO_TIMEOUT));
+    if !policy.require_https {
+        builder = builder.proxy(None);
+    }
+    let agent: ureq::Agent = builder.build().into();
     let user_agent = format!("eqntide-desktop/{user_version}");
     let mut current_url = initial_url.to_string();
 

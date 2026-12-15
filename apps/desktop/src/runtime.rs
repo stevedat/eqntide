@@ -6,10 +6,11 @@ use eqntide_bridge::{DesktopWindowRequest, HealthResponse, WindowRequestCallback
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Creates an HTTP client agent configured with the default 15-second global timeout.
+/// Creates an HTTP client agent configured for loopback bridge calls with a 15-second timeout.
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
+        .proxy(None)
         .build()
         .into()
 }
@@ -111,6 +112,7 @@ pub fn open_folder(path: &std::path::Path) -> Result<(), String> {
 fn healthy() -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(2)))
+        .proxy(None)
         .build()
         .into();
     let health: HealthResponse = agent

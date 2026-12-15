@@ -1017,15 +1017,22 @@ fn text_edit_readline_chords_suppressed_outside_canvas_but_allowed_on_canvas_and
             ..Default::default()
         },
     };
-    let ctrl_key = |key: egui::Key| egui::Event::Key {
+    let word_key = |key: egui::Key| egui::Event::Key {
         key,
         physical_key: None,
         pressed: true,
         repeat: false,
-        modifiers: egui::Modifiers {
-            ctrl: true,
-            command: true,
-            ..Default::default()
+        modifiers: if cfg!(target_os = "macos") {
+            egui::Modifiers {
+                alt: true,
+                ..Default::default()
+            }
+        } else {
+            egui::Modifiers {
+                ctrl: true,
+                command: true,
+                ..Default::default()
+            }
         },
     };
 
@@ -1060,8 +1067,8 @@ fn text_edit_readline_chords_suppressed_outside_canvas_but_allowed_on_canvas_and
             );
         }
 
-        // Standard editing: Ctrl+ArrowLeft moves back over "alpha" (index 0), and Ctrl+Backspace deletes word.
-        let _ = run_ui_pass_frame(&ctx, &mut app, vec![ctrl_key(egui::Key::ArrowLeft)]);
+        // Standard editing: word-left moves back over "alpha" (index 0), and word-backspace deletes word.
+        let _ = run_ui_pass_frame(&ctx, &mut app, vec![word_key(egui::Key::ArrowLeft)]);
         let moved_cursor = egui::TextEdit::load_state(&ctx, latex_id)
             .and_then(|loaded| loaded.cursor.char_range())
             .map(|range| usize::from(range.primary.index));
@@ -1074,7 +1081,7 @@ fn text_edit_readline_chords_suppressed_outside_canvas_but_allowed_on_canvas_and
                 egui::text::CCursor::new("alpha beta".len()),
             )));
         end_state.store(&ctx, latex_id);
-        let _ = run_ui_pass_frame(&ctx, &mut app, vec![ctrl_key(egui::Key::Backspace)]);
+        let _ = run_ui_pass_frame(&ctx, &mut app, vec![word_key(egui::Key::Backspace)]);
         assert_eq!(app.latex, "alpha ");
     }
 
