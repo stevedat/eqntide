@@ -1,10 +1,10 @@
 //! Fence recognition, Dirac bra-kets, and stack-based OMML delimiter (`<m:d>`) encoding.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::mathml::MathNode;
 use crate::xml::Element;
 
-use super::{m_el, m_el_children, m_val_el, MathmlEncoder};
+use super::{m_el, m_el_children, m_val_el, MathmlEncoder, MAX_DEPTH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FenceKind {
@@ -66,12 +66,16 @@ impl MathmlEncoder {
     pub(super) fn encode_row_with_fences(&mut self, nodes: &[MathNode]) -> Result<Vec<Element>> {
         let mut root_items: Vec<MixedItem<'_>> = Vec::new();
         let mut stack: Vec<(String, Vec<MixedItem<'_>>)> = Vec::new();
+        let mut unmatched_close_depth = 0usize;
 
         for node in nodes {
             if is_stretchy_fence_mo(node) {
                 let fence_text = node.text.trim();
                 match classify_fence_char(fence_text).unwrap_or(FenceKind::Neutral) {
                     FenceKind::Open => {
+                        if self.depth + stack.len() >= MAX_DEPTH {
+                            return Err(Error::TooDeep);
+                        }
                         stack.push((fence_text.to_owned(), Vec::new()));
                     }
                     FenceKind::Close => {
@@ -85,6 +89,10 @@ impl MathmlEncoder {
                                 root_items.push(MixedItem::Built(delimiter));
                             }
                         } else {
+                            if self.depth + unmatched_close_depth >= MAX_DEPTH {
+                                return Err(Error::TooDeep);
+                            }
+                            unmatched_close_depth += 1;
                             let taken = std::mem::take(&mut root_items);
                             let inner_els = self.encode_mixed_items(&taken)?;
                             let delimiter = build_delimiter("", fence_text, None, vec![inner_els]);
@@ -108,6 +116,9 @@ impl MathmlEncoder {
                                 root_items.push(MixedItem::Built(delimiter));
                             }
                         } else {
+                            if self.depth + stack.len() >= MAX_DEPTH {
+                                return Err(Error::TooDeep);
+                            }
                             stack.push((fence_text.to_owned(), Vec::new()));
                         }
                     }

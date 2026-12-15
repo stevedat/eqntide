@@ -108,3 +108,33 @@ fn labeled_arrow_directions_and_both_slots_survive_mtef() {
         );
     }
 }
+
+#[test]
+fn consecutive_bigops_and_oversized_matrices_fail_cleanly() {
+    let mut bigop_children: Vec<MathNode> = (0..400).map(|_| MathNode::leaf("mo", "∑")).collect();
+    bigop_children.push(MathNode::leaf("mi", "x"));
+    let flat_bigops = MathNode::with_children("math", bigop_children);
+    assert!(matches!(
+        mathml_to_mtef_bytes(&flat_bigops),
+        Err(crate::error::Error::TooDeep)
+    ));
+
+    let mut rows = Vec::with_capacity(200);
+    let mut wide_row = MathNode::new("mtr");
+    for _ in 0..80 {
+        wide_row.children.push(MathNode::with_children(
+            "mtd",
+            vec![MathNode::leaf("mn", "1")],
+        ));
+    }
+    rows.push(wide_row);
+    for _ in 0..199 {
+        rows.push(MathNode::new("mtr"));
+    }
+    let jagged_matrix =
+        MathNode::with_children("math", vec![MathNode::with_children("mtable", rows)]);
+    assert!(matches!(
+        mathml_to_mtef_bytes(&jagged_matrix),
+        Err(crate::error::Error::InvalidMtef(_))
+    ));
+}

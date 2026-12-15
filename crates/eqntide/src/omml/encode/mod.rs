@@ -75,7 +75,7 @@ impl MathmlEncoder {
     }
 
     fn encode_root(&mut self, mathml: &MathNode) -> Result<Element> {
-        let normalized = normalize_mathml(mathml);
+        let normalized = normalize_mathml(mathml)?;
         let mut omath = m_el("oMath").with_nsdecl(Some("m"), NS_M);
         let children = if normalized.tag == "math" {
             self.encode_row_slice(&normalized.children)?
@@ -365,25 +365,7 @@ impl MathmlEncoder {
     }
 
     fn encode_mtable(&mut self, node: &MathNode) -> Result<Element> {
-        let row_count = node.children.iter().filter(|row| row.tag == "mtr").count();
-        if row_count > MAX_MATRIX_ROWS {
-            return Err(Error::Xml(format!(
-                "OMML matrix has {row_count} rows; maximum is {MAX_MATRIX_ROWS}"
-            )));
-        }
-        let max_cols = node
-            .children
-            .iter()
-            .filter(|row| row.tag == "mtr")
-            .map(|row| row.children.iter().filter(|cell| cell.tag == "mtd").count())
-            .max()
-            .unwrap_or(0)
-            .max(1);
-        if max_cols > MAX_MATRIX_COLUMNS {
-            return Err(Error::Xml(format!(
-                "OMML matrix has {max_cols} columns; maximum is {MAX_MATRIX_COLUMNS}"
-            )));
-        }
+        let max_cols = validate_matrix_dimensions(node)?;
         let mut matrix = m_el("m");
 
         if let Some(alignment) = node.attr("columnalign") {
@@ -523,6 +505,30 @@ pub(super) fn m_val_el(local: &str, val: &str) -> Element {
     let mut element = m_el(local);
     element.set_attr(Some(NS_M), Some("m"), "val", val);
     element
+}
+
+/// Validate OMML `<mtable>` row and column limits before traversing cells.
+pub(super) fn validate_matrix_dimensions(node: &MathNode) -> Result<usize> {
+    let row_count = node.children.iter().filter(|row| row.tag == "mtr").count();
+    if row_count > MAX_MATRIX_ROWS {
+        return Err(Error::Xml(format!(
+            "OMML matrix has {row_count} rows; maximum is {MAX_MATRIX_ROWS}"
+        )));
+    }
+    let max_cols = node
+        .children
+        .iter()
+        .filter(|row| row.tag == "mtr")
+        .map(|row| row.children.iter().filter(|cell| cell.tag == "mtd").count())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    if max_cols > MAX_MATRIX_COLUMNS {
+        return Err(Error::Xml(format!(
+            "OMML matrix has {max_cols} columns; maximum is {MAX_MATRIX_COLUMNS}"
+        )));
+    }
+    Ok(max_cols)
 }
 
 /// Return whether `node` has no visible text or structural leaf content.

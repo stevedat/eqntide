@@ -2,9 +2,18 @@
 
 use super::*;
 
+const MAX_RELOCATION_DEPTH: usize = 64;
+
 /// Relocate adjacent base objects into MTEF `tmSUB` / `tmSUP` / `tmSUBSUP` templates
 /// recursively across `objects` (and strip MTEF zero-width space `0xEF01` markers).
 pub(in crate::mtef::decode) fn apply_mover_to_list(objects: &mut Vec<MtefObj>) {
+    apply_mover_to_list_depth(objects, 0);
+}
+
+fn apply_mover_to_list_depth(objects: &mut Vec<MtefObj>, depth: usize) {
+    if depth >= MAX_RELOCATION_DEPTH {
+        return;
+    }
     // Strip 0xEF01 (MT Zero Space) and recurse into children first.
     objects.retain(|obj| {
         !matches!(
@@ -18,10 +27,10 @@ pub(in crate::mtef::decode) fn apply_mover_to_list(objects: &mut Vec<MtefObj>) {
 
     for obj in objects.iter_mut() {
         match obj {
-            MtefObj::Tmpl { subobjects, .. } => apply_mover_to_list(subobjects),
-            MtefObj::Line { objects: inner, .. } => apply_mover_to_list(inner),
-            MtefObj::Pile { lines, .. } => apply_mover_to_list(lines),
-            MtefObj::Matrix { cells, .. } => apply_mover_to_list(cells),
+            MtefObj::Tmpl { subobjects, .. } => apply_mover_to_list_depth(subobjects, depth + 1),
+            MtefObj::Line { objects: inner, .. } => apply_mover_to_list_depth(inner, depth + 1),
+            MtefObj::Pile { lines, .. } => apply_mover_to_list_depth(lines, depth + 1),
+            MtefObj::Matrix { cells, .. } => apply_mover_to_list_depth(cells, depth + 1),
             _ => {}
         }
     }
@@ -53,10 +62,25 @@ pub(in crate::mtef::decode) fn apply_mover_to_list(objects: &mut Vec<MtefObj>) {
                     matches!(&objects[pos], MtefObj::Char { mt_code, .. } if *mt_code == open_code)
                 });
                 if let Some(start) = open_pos {
+                    let max_inner_depth = objects[start..=base_idx]
+                        .iter()
+                        .map(|item| obj_nesting_depth(item, MAX_RELOCATION_DEPTH))
+                        .max()
+                        .unwrap_or(0);
+                    if depth + max_inner_depth + 2 >= MAX_RELOCATION_DEPTH {
+                        idx += 1;
+                        continue;
+                    }
                     let drained: Vec<MtefObj> = objects.drain(start..=base_idx).collect();
                     idx -= drained.len();
                     drained
                 } else {
+                    if depth + obj_nesting_depth(&objects[base_idx], MAX_RELOCATION_DEPTH) + 2
+                        >= MAX_RELOCATION_DEPTH
+                    {
+                        idx += 1;
+                        continue;
+                    }
                     let base = objects.remove(base_idx);
                     idx -= 1;
                     vec![base]
@@ -70,6 +94,12 @@ pub(in crate::mtef::decode) fn apply_mover_to_list(objects: &mut Vec<MtefObj>) {
                 idx -= drained.len();
                 drained
             } else {
+                if depth + obj_nesting_depth(&objects[base_idx], MAX_RELOCATION_DEPTH) + 2
+                    >= MAX_RELOCATION_DEPTH
+                {
+                    idx += 1;
+                    continue;
+                }
                 let base = objects.remove(base_idx);
                 idx -= 1;
                 vec![base]
@@ -144,11 +174,32 @@ pub(in crate::mtef::decode) fn apply_mover_to_list(objects: &mut Vec<MtefObj>) {
                     matches!(&objects[pos], MtefObj::Char { mt_code, .. } if *mt_code == close_code)
                 });
                 if let Some(end) = close_pos {
+                    let max_inner_depth = objects[following_idx..=end]
+                        .iter()
+                        .map(|item| obj_nesting_depth(item, MAX_RELOCATION_DEPTH))
+                        .max()
+                        .unwrap_or(0);
+                    if depth + max_inner_depth + 2 >= MAX_RELOCATION_DEPTH {
+                        idx += 1;
+                        continue;
+                    }
                     objects.drain(following_idx..=end).collect()
                 } else {
+                    if depth + obj_nesting_depth(&objects[following_idx], MAX_RELOCATION_DEPTH) + 2
+                        >= MAX_RELOCATION_DEPTH
+                    {
+                        idx += 1;
+                        continue;
+                    }
                     vec![objects.remove(following_idx)]
                 }
             } else {
+                if depth + obj_nesting_depth(&objects[following_idx], MAX_RELOCATION_DEPTH) + 2
+                    >= MAX_RELOCATION_DEPTH
+                {
+                    idx += 1;
+                    continue;
+                }
                 vec![objects.remove(following_idx)]
             };
             if let MtefObj::Tmpl { subobjects, .. } = &mut objects[idx] {
@@ -171,4 +222,23 @@ pub(in crate::mtef::decode) fn apply_mover_to_list(objects: &mut Vec<MtefObj>) {
         }
         idx += 1;
     }
+}
+
+fn obj_nesting_depth(obj: &MtefObj, limit: usize) -> usize {
+    if limit == 0 {
+        return 0;
+    }
+    let children: &[MtefObj] = match obj {
+        MtefObj::Tmpl { subobjects, .. } => subobjects,
+        MtefObj::Line { objects, .. } => objects,
+        MtefObj::Pile { lines, .. } => lines,
+        MtefObj::Matrix { cells, .. } => cells,
+        MtefObj::Char { .. } | MtefObj::SizeMarker | MtefObj::Meta => return 1,
+    };
+    let max_child = children
+        .iter()
+        .map(|child| obj_nesting_depth(child, limit - 1))
+        .max()
+        .unwrap_or(0);
+    1 + max_child
 }

@@ -659,3 +659,27 @@ fn math_font_size_rounds_orders_and_updates_without_duplicates() {
         .filter(|element| element.is(NS_M, "r") || element.is(NS_M, "ctrlPr"))
         .all(|element| element.find(NS_W, "rPr").is_some()));
 }
+
+#[test]
+fn flat_consecutive_nary_and_stretchy_fences_return_too_deep_without_overflow() {
+    let mut nary_children: Vec<MathNode> = (0..400).map(|_| MathNode::leaf("mo", "∑")).collect();
+    nary_children.push(MathNode::leaf("mi", "x"));
+    let flat_nary = MathNode::with_children("math", nary_children);
+    assert!(matches!(
+        mathml_to_omml(&flat_nary),
+        Err(crate::error::Error::TooDeep)
+    ));
+
+    let fence_children: Vec<MathNode> = (0..400)
+        .map(|_| {
+            let mut open = MathNode::leaf("mo", "(");
+            open.set_attr("stretchy", "true");
+            open
+        })
+        .collect();
+    let flat_fences = MathNode::with_children("math", fence_children);
+    assert!(matches!(
+        mathml_to_omml(&flat_fences),
+        Err(crate::error::Error::TooDeep)
+    ));
+}

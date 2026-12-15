@@ -6,6 +6,21 @@
 
 use std::fmt::Write;
 
+const MAX_SESSION_ID_BYTES: usize = 128;
+
+/// Returns `true` when `session_id` is safe to interpolate into `/session/<id>` bridge paths.
+///
+/// Allows ASCII letters, digits, hyphens, and underscores up to 128 bytes while rejecting
+/// path/query separators, traversal segments, and the reserved `"latest"` route alias.
+pub fn is_valid_session_id(session_id: &str) -> bool {
+    !session_id.is_empty()
+        && session_id.len() <= MAX_SESSION_ID_BYTES
+        && !session_id.eq_ignore_ascii_case("latest")
+        && session_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
 /// Represents an action parsed from an `eqntide://` URI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomUriAction {
@@ -51,7 +66,12 @@ pub fn parse_custom_uri(uri: &str) -> Result<CustomUriAction, &'static str> {
             let decoded_value = url_decode(value);
             match key {
                 "tab" => tab = Some(decoded_value),
-                "session_id" | "id" => session_id = Some(decoded_value),
+                "session_id" | "id" => {
+                    if !is_valid_session_id(&decoded_value) {
+                        return Err("invalid session_id in URI");
+                    }
+                    session_id = Some(decoded_value);
+                }
                 "data" => data = Some(decoded_value),
                 "format" => format = Some(decoded_value),
                 "mode" | "target_mode" => target_mode = Some(decoded_value),
@@ -181,5 +201,27 @@ mod tests {
         let parsed = parse_custom_uri(&uri).expect("valid parse");
         assert_eq!(parsed, action);
         assert!(parse_custom_uri("matheditor://open").is_err());
+    }
+
+    #[test]
+    fn test_custom_uri_rejects_unsafe_or_reserved_session_ids() {
+        for bad_uri in [
+            "eqntide://open?session_id=latest",
+            "eqntide://open?session_id=LATEST",
+            "eqntide://open?session_id=foo%2Fwait%3Ftimeout%3D300",
+            "eqntide://open?session_id=..%2Ftarget",
+            "eqntide://open?session_id=",
+            "eqntide://open?id=bad%20space",
+        ] {
+            assert!(
+                parse_custom_uri(bad_uri).is_err(),
+                "expected URI to be rejected: {bad_uri}"
+            );
+        }
+        assert!(is_valid_session_id("550e8400-e29b-41d4-a716-446655440000"));
+        assert!(!is_valid_session_id("latest"));
+        assert!(!is_valid_session_id("a/b"));
+        assert!(!is_valid_session_id("a?timeout=300"));
+        assert!(!is_valid_session_id(&"a".repeat(MAX_SESSION_ID_BYTES + 1)));
     }
 }

@@ -298,6 +298,9 @@ impl App {
                     |ui, row_range| {
                         ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
                         let visible_rows = &rows[row_range];
+                        if visible_rows.is_empty() {
+                            return;
+                        }
                         let sources = visible_rows.iter().map(|row| row.source).collect();
                         self.ensure_palette_sources(ui.ctx(), sources, SHORTCUT_ICON_SIZE);
                         for row in visible_rows {

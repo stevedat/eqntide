@@ -1,10 +1,10 @@
 //! OMML N-ary operator (`<m:nary>`) detection and operand grouping.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::mathml::MathNode;
 use crate::xml::Element;
 
-use super::{is_empty_node, m_el, m_el_children, m_val_el, MathmlEncoder};
+use super::{is_empty_node, m_el, m_el_children, m_val_el, MathmlEncoder, MAX_DEPTH};
 
 impl MathmlEncoder {
     /// Process a slice of `MathNode`s without stretchy fences, grouping N-ary operators
@@ -23,7 +23,13 @@ impl MathmlEncoder {
                         .any(|node| node.tag == "mo" && node.text.trim() == "="))
                     || as_nary_op(&nodes[idx + 1]).is_some()
                 {
-                    (self.encode_nary_and_items(&nodes[idx + 1..])?, nodes.len())
+                    if self.depth >= MAX_DEPTH {
+                        return Err(Error::TooDeep);
+                    }
+                    self.depth += 1;
+                    let nested = self.encode_nary_and_items(&nodes[idx + 1..]);
+                    self.depth -= 1;
+                    (nested?, nodes.len())
                 } else {
                     (self.encode_node(&nodes[idx + 1])?, idx + 2)
                 };

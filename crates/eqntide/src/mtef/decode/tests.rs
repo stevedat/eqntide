@@ -293,3 +293,37 @@ fn fence_templates_decode_as_stretchy_prefix_postfix_and_preserve_obrack_roundtr
         assert!(crate::render::render_interactive(&decoded, 12.0).is_ok());
     }
 }
+
+#[test]
+fn flat_mtef_embellishment_flood_and_relocation_chain_stay_bounded() {
+    // 1. Flat v5 CHAR with OPT_CHAR_EMBELL followed by 2,000 REC_EMBELL records.
+    let mut emb_inner = vec![0x02u8, 0x01, 0x83, 0x78, 0x00]; // CHAR 'x' with OPT_CHAR_EMBELL
+    for _ in 0..2_000 {
+        emb_inner.extend_from_slice(&[0x06, 0x00, 2]); // REC_EMBELL dot
+    }
+    emb_inner.push(0x00); // REC_END embell list
+    let decoded_emb = mtef_to_mathml(&build_mtef(&emb_inner)).expect("decode capped embells");
+    let mut depth = 0usize;
+    let mut cursor = &decoded_emb;
+    while let Some(first) = cursor.children.first() {
+        depth += 1;
+        cursor = first;
+    }
+    assert!(depth <= 40, "embellishment nesting exceeded cap: {depth}");
+
+    // 2. Flat LINE with 200 nested '(' ... ')' followed by tmSUP relocation chains.
+    let mut chain_inner = Vec::new();
+    for _ in 0..200 {
+        chain_inner.extend_from_slice(&[0x02, 0x00, 0x83, 0x28, 0x00]); // '('
+    }
+    chain_inner.extend_from_slice(&[0x02, 0x00, 0x83, 0x78, 0x00]); // 'x'
+    for _ in 0..200 {
+        chain_inner.extend_from_slice(&[0x02, 0x00, 0x83, 0x29, 0x00]); // ')'
+                                                                        // REC_TMPL tmSUP (selector=28, var=0, options=0) with one subobject line('2') + REC_END
+        chain_inner.extend_from_slice(&[
+            0x03, 0x00, 28, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x83, 0x32, 0x00, 0x00, 0x00,
+        ]);
+    }
+    let decoded_chain = mtef_to_mathml(&build_mtef(&chain_inner)).expect("decode bounded chain");
+    assert!(!decoded_chain.children.is_empty());
+}

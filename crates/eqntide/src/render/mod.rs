@@ -328,6 +328,12 @@ fn render_alpha_scaled(
     max_w_px: f32,
     max_h_px: f32,
 ) -> Result<AlphaMask> {
+    if !max_w_px.is_finite() || !max_h_px.is_finite() || max_w_px <= 0.0 || max_h_px <= 0.0 {
+        return Err(Error::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "max_w_px and max_h_px must be finite positive numbers",
+        )));
+    }
     let (mut layout_box, em) = layout::layout_math(math, 12.0)?;
     let font_set = fonts();
     let (min_x, max_x, min_y, max_y) = layout_box.ink_bounds(font_set);
@@ -462,7 +468,7 @@ fn rasterize_alpha_ss(
         .ceil()
         .max(1.0) as usize;
     let out_h = (asc + desc + 2.0 * pad_y).ceil().max(1.0) as usize;
-    if out_w > MAX_WIDTH_PX || out_w * out_h > MAX_PIXELS {
+    if out_w > MAX_WIDTH_PX || out_h > MAX_WIDTH_PX || out_w.saturating_mul(out_h) > MAX_PIXELS {
         return Err(Error::PreviewTooLarge {
             width: out_w,
             height: out_h,
@@ -1416,5 +1422,34 @@ mod interactive_tests {
         assert!(bounded_mask.height <= 1024);
         assert!((bounded_mask.width as usize) * (bounded_mask.height as usize) <= MAX_PIXELS);
         assert!(bounded_preview.preview.width_pt > 0.0);
+    }
+
+    #[test]
+    fn render_and_measure_reject_invalid_font_sizes_and_non_finite_bounds() {
+        let math = MathNode::parse("<math><mi>x</mi></math>").unwrap();
+        for bad_pt in [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            0.0,
+            -12.0,
+            250.0,
+        ] {
+            assert!(
+                measure(&math, bad_pt).is_err(),
+                "measure must reject font_pt={bad_pt}"
+            );
+            assert!(
+                render_preview(&math, bad_pt).is_err(),
+                "render_preview must reject font_pt={bad_pt}"
+            );
+            assert!(
+                render_interactive_alpha_scaled(&math, bad_pt, 1.0).is_err(),
+                "render_interactive_alpha_scaled must reject font_pt={bad_pt}"
+            );
+        }
+        assert!(render_alpha_fit(&math, f32::INFINITY, 100.0).is_err());
+        assert!(render_alpha_fit(&math, 100.0, f32::NAN).is_err());
+        assert!(render_alpha_fit(&math, 0.0, 100.0).is_err());
     }
 }

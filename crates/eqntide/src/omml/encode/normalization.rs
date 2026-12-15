@@ -1,20 +1,34 @@
 //! Lossless MathML cleanup performed before OMML element encoding.
 
+use crate::error::{Error, Result};
 use crate::mathml::MathNode;
 use crate::symbols::{is_prime_char, prime_order};
 
-use super::{is_empty_node, KNOWN_FUNCTIONS};
+use super::{is_empty_node, validate_matrix_dimensions, KNOWN_FUNCTIONS, MAX_DEPTH};
 
 /// Normalize equivalent MathML forms before structural OMML encoding
 /// (backslash setminus, empty script slots, prime exponents, single-letter function runs).
-pub(super) fn normalize_mathml(node: &MathNode) -> MathNode {
+pub(super) fn normalize_mathml(node: &MathNode) -> Result<MathNode> {
+    normalize_mathml_depth(node, 0)
+}
+
+fn normalize_mathml_depth(node: &MathNode, depth: usize) -> Result<MathNode> {
+    if depth >= MAX_DEPTH {
+        return Err(Error::TooDeep);
+    }
+    if node.tag == "mtable" {
+        validate_matrix_dimensions(node)?;
+    }
     if node.tag == "mo" && node.text.trim() == "\\" {
         let mut op = node.clone();
         op.text = "\u{2216}".to_string();
-        return op;
+        return Ok(op);
     }
 
-    let mut children: Vec<MathNode> = node.children.iter().map(normalize_mathml).collect();
+    let mut children = Vec::with_capacity(node.children.len());
+    for child in &node.children {
+        children.push(normalize_mathml_depth(child, depth + 1)?);
+    }
     if matches!(
         node.tag.as_str(),
         "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover"
@@ -35,11 +49,11 @@ pub(super) fn normalize_mathml(node: &MathNode) -> MathNode {
                 vec![base]
             };
             row.push(MathNode::leaf("mo", prime_text(order)));
-            return MathNode::with_children("mrow", row);
+            return Ok(MathNode::with_children("mrow", row));
         }
     }
     if node.tag == "mroot" && children.len() == 2 && is_empty_node(&children[1]) {
-        return MathNode::with_children("msqrt", vec![children.remove(0)]);
+        return Ok(MathNode::with_children("msqrt", vec![children.remove(0)]));
     }
     if node.tag == "mmultiscripts" && !children.is_empty() && is_empty_node(&children[0]) {
         let non_empty: Vec<&MathNode> = children[1..]
@@ -49,7 +63,7 @@ pub(super) fn normalize_mathml(node: &MathNode) -> MathNode {
             })
             .collect();
         if non_empty.len() == 1 {
-            return non_empty[0].clone();
+            return Ok(non_empty[0].clone());
         }
     }
 
@@ -117,21 +131,29 @@ pub(super) fn normalize_mathml(node: &MathNode) -> MathNode {
             cleaned.push(child);
         }
     }
-    MathNode {
+    Ok(MathNode {
         tag: node.tag.clone(),
         text: node.text.clone(),
         attrs: node.attrs.clone(),
         children: merge_function_names_in_list(cleaned),
-    }
+    })
 }
 
-/// Concatenate all text leaf content beneath `node`.
+/// Concatenate all text leaf content beneath `node` within [`MAX_DEPTH`].
 pub(super) fn collect_text(node: &MathNode) -> String {
-    let mut text = node.text.clone();
-    for child in &node.children {
-        text.push_str(&collect_text(child));
-    }
+    let mut text = String::new();
+    collect_text_depth(node, 0, &mut text);
     text
+}
+
+fn collect_text_depth(node: &MathNode, depth: usize, out: &mut String) {
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    out.push_str(&node.text);
+    for child in &node.children {
+        collect_text_depth(child, depth + 1, out);
+    }
 }
 
 fn merge_function_names_in_list(children: Vec<MathNode>) -> Vec<MathNode> {

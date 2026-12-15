@@ -24,7 +24,8 @@ impl App {
                             self.tab = 1;
                         }
                         if let Some(id) = action.session_id {
-                            if self.session.as_ref() != Some(&id)
+                            if eqntide_bridge::is_valid_session_id(&id)
+                                && self.session.as_ref() != Some(&id)
                                 && !self.queue.iter().any(|queued| queued.session_id == id)
                             {
                                 self.handle_window_request(DesktopWindowRequest {
@@ -145,6 +146,8 @@ impl App {
                         self.saved_mode = self.target.clone();
                     }
                 }
+            } else if !eqntide_bridge::is_valid_session_id(&request.session_id) {
+                self.status = "Ignored invalid Office session identifier.".into();
             } else {
                 self.busy = true;
                 let id = request.session_id;

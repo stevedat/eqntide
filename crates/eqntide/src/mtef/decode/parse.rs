@@ -5,6 +5,7 @@ use super::stream::ByteStream;
 use super::{v3, v5, MtefObj};
 
 const MAX_RECORD_DEPTH: usize = 64;
+pub(super) const MAX_EMBELLISHMENTS_PER_CHAR: usize = 32;
 
 /// Parse a sequence of MTEF v5 records until `REC_END`, EOF, or [`MAX_RECORD_DEPTH`].
 pub(super) fn parse_v5_object_list(stream: &mut ByteStream<'_>, depth: usize) -> Vec<MtefObj> {
