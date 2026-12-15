@@ -233,7 +233,7 @@ impl Fonts {
         ch: char,
         ssty: u8,
     ) -> (&FontRef<'static>, GlyphId) {
-        if ssty > 0 {
+        if ssty > 0 && style != MathStyle::VectorMatrix {
             if let Some(base_gid) = self.glyph_id_for_math(style, ch) {
                 let alt_gid = self.ssty_glyph(base_gid, ssty);
                 if alt_gid != base_gid {

@@ -591,3 +591,48 @@ fn batch_report_session_is_lazy_and_handles_unwritable_root_without_panic() {
     assert_eq!(blocked.record(sample_entry("ole_decode", "err")), None);
     assert_eq!(blocked.bundle_dir(), None);
 }
+
+#[test]
+fn redaction_covers_json_headers_escaped_windows_paths_and_document_name() {
+    let raw = r#"{"authorization": "Bearer secret_abc", "x-eqntide-token": "tok_999", "path": "C:\\Users\\alice\\docs\\exam.docx"}"#;
+    let scrubbed = redact_pii(raw);
+    assert!(!scrubbed.contains("secret_abc"), "{scrubbed}");
+    assert!(!scrubbed.contains("tok_999"), "{scrubbed}");
+    assert!(!scrubbed.contains("alice"), "{scrubbed}");
+    assert!(scrubbed.contains("<REDACTED>"), "{scrubbed}");
+    assert!(scrubbed.contains("<HOME>"), "{scrubbed}");
+
+    let spaced_header = "Authorization : \"Bearer quoted_tok\"";
+    let scrubbed_spaced = redact_pii(spaced_header);
+    assert!(!scrubbed_spaced.contains("quoted_tok"), "{scrubbed_spaced}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut bundle = ReportBundle::create_at(
+        dir.path(),
+        ReportContext {
+            operation: "convert".into(),
+            runner: None,
+            target_mode: None,
+            font_pt: None,
+        },
+        UNIX_EPOCH + Duration::from_secs(1_780_000_999),
+        vec!["secret_doc_token".into()],
+    )
+    .unwrap();
+    let mut entry = sample_entry("convert", "failed");
+    entry.document_name = Some("report_secret_doc_token.docx".into());
+    bundle.append_entry(entry).unwrap();
+
+    let markdown = std::fs::read_to_string(bundle.markdown_path()).unwrap();
+    assert!(!markdown.contains("secret_doc_token"), "{markdown}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(bundle.bundle_dir())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
+    }
+}

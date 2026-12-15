@@ -303,7 +303,13 @@ impl Layout {
         }
         self.depth += 1;
         let result = self.node_inner(node, em, ctx).map(|mut layout_box| {
-            layout_box.mark(node);
+            if !layout_box
+                .hits
+                .iter()
+                .any(|hit| hit.key == node as *const _ as usize)
+            {
+                layout_box.mark(node);
+            }
             layout_box
         });
         self.depth -= 1;

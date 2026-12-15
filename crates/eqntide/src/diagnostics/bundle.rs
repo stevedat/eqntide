@@ -83,7 +83,7 @@ impl ReportBundle {
         timestamp: SystemTime,
         extra_secrets: Vec<String>,
     ) -> std::io::Result<Self> {
-        std::fs::create_dir_all(export_root)?;
+        crate::config::ensure_private_dir(export_root)?;
         context.operation = sanitize_operation_slug(&context.operation);
         let stamp = format_utc_timestamp(timestamp);
         let base_name = format!("{BUNDLE_PREFIX}{stamp}_{}", context.operation);
@@ -149,7 +149,7 @@ impl ReportBundle {
             } else {
                 let allowed = raw_bytes.len().min(MAX_PAYLOAD_BYTES).min(remaining);
                 let payloads_dir = self.bundle_dir.join(PAYLOADS_DIR_NAME);
-                std::fs::create_dir_all(&payloads_dir)?;
+                crate::config::ensure_private_dir(&payloads_dir)?;
                 let saved_name = self.write_unique_payload(
                     &payloads_dir,
                     &suggested_name,
@@ -179,7 +179,9 @@ impl ReportBundle {
         self.entries.push(StoredEntry {
             stage: redact_pii_with(&entry.stage, &secret_refs),
             message: redact_pii_with(&entry.message, &secret_refs),
-            document_name: entry.document_name.map(|doc| safe_document_name_str(&doc)),
+            document_name: entry
+                .document_name
+                .map(|doc| redact_pii_with(&safe_document_name_str(&doc), &secret_refs)),
             part_name: entry
                 .part_name
                 .map(|part| redact_pii_with(&part, &secret_refs)),
@@ -472,7 +474,10 @@ fn create_unique_bundle_dir(
         };
         let path = export_root.join(&name);
         match std::fs::create_dir(&path) {
-            Ok(()) => return Ok((name, path)),
+            Ok(()) => {
+                crate::config::ensure_private_dir(&path)?;
+                return Ok((name, path));
+            }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(err) => return Err(err),
         }

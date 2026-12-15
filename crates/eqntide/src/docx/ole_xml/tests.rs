@@ -114,3 +114,29 @@ fn sanitize_document_baselines_respects_max_depth_without_stack_overflow() {
     let deep_rpr = cursor.find(NS_W, "rPr").unwrap();
     assert!(deep_rpr.find(NS_W, "position").is_some());
 }
+
+#[test]
+fn sanitize_document_baselines_removes_legacy_reset_runs_but_preserves_prose_zwnj() {
+    let mut paragraph = Element::new(Some(NS_W), Some("w"), "p");
+
+    // Legitimate Persian text containing U+200C (ZWNJ) must be preserved intact.
+    let mut persian_run = Element::new(Some(NS_W), Some("w"), "r");
+    let mut persian_text = Element::new(Some(NS_W), Some("w"), "t");
+    persian_text
+        .children
+        .push(Node::Text("می\u{200c}خواهم".into()));
+    persian_run.push(persian_text);
+    paragraph.push(persian_run);
+
+    // Legacy synthetic EqnTide reset run (`w:position="0"` + ZWNJ-only text) must be removed.
+    paragraph.push(make_reset_run());
+
+    let mut root = Element::new(Some(NS_W), Some("w"), "document");
+    root.push(paragraph);
+
+    sanitize_document_baselines(&mut root);
+
+    let runs: Vec<&Element> = root.elements().next().unwrap().elements().collect();
+    assert_eq!(runs.len(), 1, "legacy reset run should be removed");
+    assert_eq!(runs[0].find(NS_W, "t").unwrap().text(), "می\u{200c}خواهم");
+}

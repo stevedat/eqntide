@@ -257,8 +257,11 @@ fn render_interactive_alpha_inner(
         let max_area_scale =
             ((MAX_PIXELS as f32 - 1.0) / (full_w_px * full_h_px).max(1.0)).sqrt() * 0.99;
         let max_fit = max_w_scale.min(max_h_scale).min(max_area_scale);
-        let floor = if max_side_px.is_some() { 0.01 } else { 0.25 };
-        requested_scale.min(max_fit).max(floor)
+        if max_side_px.is_some() {
+            requested_scale.min(max_fit).max(f32::MIN_POSITIVE)
+        } else {
+            requested_scale.min(max_fit).max(0.25)
+        }
     } else {
         requested_scale
     };

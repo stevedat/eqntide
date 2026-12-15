@@ -69,8 +69,8 @@ impl Layout {
         let constants = self.font_set.constants();
         let sub_ctx = ctx.for_subscript();
         let sup_ctx = ctx.for_superscript();
-        let sub_em = em * sub_ctx.scale(constants);
-        let sup_em = em * sup_ctx.scale(constants);
+        let sub_em = em * ctx.rel_scale(sub_ctx, constants);
+        let sup_em = em * ctx.rel_scale(sup_ctx, constants);
 
         // Reuse the integral assembly through the normal node path, retaining
         // the operator's hit region for caret/selection in the native editor.

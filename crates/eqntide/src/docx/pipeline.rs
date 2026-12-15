@@ -254,14 +254,14 @@ fn next_package_part_indices(package: &Package) -> (usize, usize) {
             .and_then(|suffix| suffix.strip_suffix(".bin"))
             .and_then(|number| number.parse::<usize>().ok())
         {
-            ole_index = ole_index.max(number + 1);
+            ole_index = ole_index.max(number.saturating_add(1));
         }
         if let Some(number) = name
             .strip_prefix("word/media/equation")
             .and_then(|suffix| suffix.split_once('.'))
             .and_then(|(number, _)| number.parse::<usize>().ok())
         {
-            img_index = img_index.max(number + 1);
+            img_index = img_index.max(number.saturating_add(1));
         }
     }
     (ole_index, img_index)
