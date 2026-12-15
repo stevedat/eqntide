@@ -864,16 +864,16 @@ fn visual_slot_order(parent: &Node) -> Option<Vec<usize>> {
                 None => (parent.children.len(), parent.children.len()),
             };
             let mut order = Vec::with_capacity(parent.children.len());
-            for idx in pre_start..parent.children.len() {
-                if !matches!(parent.children[idx].tag.as_str(), "none" | "mprescripts") {
+            for (idx, child) in parent.children.iter().enumerate().skip(pre_start) {
+                if !matches!(child.tag.as_str(), "none" | "mprescripts") {
                     order.push(idx);
                 }
             }
             if !matches!(parent.children[0].tag.as_str(), "none" | "mprescripts") {
                 order.push(0);
             }
-            for idx in 1..post_end {
-                if !matches!(parent.children[idx].tag.as_str(), "none" | "mprescripts") {
+            for (idx, child) in parent.children.iter().enumerate().take(post_end).skip(1) {
+                if !matches!(child.tag.as_str(), "none" | "mprescripts") {
                     order.push(idx);
                 }
             }

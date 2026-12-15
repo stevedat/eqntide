@@ -56,6 +56,11 @@ pub enum InstallMode {
         /// Extracted portable root containing binaries and `scripts/`.
         install_dir: PathBuf,
     },
+    /// User-writable macOS `EqnTide.app` bundle directory.
+    MacosAppBundle {
+        /// Root `.app` bundle directory containing `Contents/MacOS/eqntide-desktop`.
+        app_dir: PathBuf,
+    },
     /// Development `target/` build, missing `pkexec`, or unknown layout (browser fallback).
     ManualFallback,
 }
@@ -147,11 +152,13 @@ pub(crate) enum UpdateState {
 pub(crate) fn spawn_update_check(tx: Sender<Event>, seq: u64) {
     std::thread::spawn(move || {
         let mode = install::detect_install_mode();
-        let result = check::check_latest_release(
+        let result = check::check_latest_release_for_platform(
             check::GITHUB_LATEST_RELEASE_URL,
             crate::version::app_version(),
             mode,
             cfg!(target_os = "windows"),
+            cfg!(target_os = "macos"),
+            std::env::consts::ARCH,
         );
         let _ = tx.send(Event::UpdateCheck(seq, result));
     });

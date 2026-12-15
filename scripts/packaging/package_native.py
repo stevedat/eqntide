@@ -3,8 +3,10 @@
 import argparse
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -167,9 +169,18 @@ def rpm_version_release(crate_version, release_version):
     return crate_version, f"0.{sanitized_suffix}"
 
 
+def platform_name_for_target(target):
+    if "windows" in target:
+        return "windows"
+    if "apple" in target or "darwin" in target:
+        return "macos"
+    if "linux" in target:
+        return "linux"
+    raise RuntimeError(f"Unsupported target platform: '{target}'.")
+
+
 def output_directory(root, target, version=VERSION):
-    platform = "windows" if "windows" in target else "linux"
-    return root / platform / version
+    return root / platform_name_for_target(target) / version
 
 
 def windows_installer_config(output, release_version=VERSION, arch_label="x64"):
@@ -177,6 +188,147 @@ def windows_installer_config(output, release_version=VERSION, arch_label="x64"):
         f'!define APP_VERSION "{release_version}"\n!define APP_ARCH "{arch_label}"\n',
         encoding="utf-8",
     )
+
+
+def validate_macos_binaries(binary_dir, target):
+    """Require valid 64-bit Mach-O executables matching the requested Darwin target."""
+    cpu = {"aarch64-apple-darwin": 0x0100000C, "x86_64-apple-darwin": 0x01000007}.get(target)
+    if cpu is None:
+        raise RuntimeError(f"Unsupported macOS target: '{target}'.")
+    for name in ("eqntide-cli", "eqntide-desktop"):
+        binary = binary_dir / name
+        if not binary.is_file():
+            raise FileNotFoundError(
+                f"Missing built binary '{binary}'. Build with `cargo build --workspace --release --locked --target {target}`."
+            )
+        with binary.open("rb") as stream:
+            header = stream.read(32)
+        if len(header) >= 4:
+            be_magic = struct.unpack_from(">I", header)[0]
+            if be_magic in (0xCAFEBABE, 0xBEBAFECA):
+                continue
+        if len(header) == 32:
+            magic, cpu_type, _cpu_sub, file_type = struct.unpack_from("<4I", header)
+            if magic == 0xFEEDFACF and cpu_type == cpu and file_type == 2:
+                continue
+        raise RuntimeError(f"macOS binary '{binary}' is not a valid Mach-O executable for {target}.")
+
+
+def macos_info_plist(release_version=VERSION):
+    """Build Apple Info.plist bytes for EqnTide.app with icon and eqntide:// URI scheme."""
+    return plistlib.dumps(
+        {
+            "CFBundleDevelopmentRegion": "en",
+            "CFBundleDisplayName": "EqnTide",
+            "CFBundleExecutable": "eqntide-desktop",
+            "CFBundleIconFile": "EqnTide",
+            "CFBundleIdentifier": "io.github.stevedat.eqntide",
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleName": "EqnTide",
+            "CFBundlePackageType": "APPL",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": release_version,
+            "LSMinimumSystemVersion": "13.0",
+            "NSHighResolutionCapable": True,
+            "CFBundleURLTypes": [
+                {
+                    "CFBundleTypeRole": "Editor",
+                    "CFBundleURLName": "EqnTide Session URI",
+                    "CFBundleURLSchemes": ["eqntide"],
+                }
+            ],
+        },
+        fmt=plistlib.FMT_XML,
+        sort_keys=True,
+    )
+
+
+def macos_readme_text(release_version=VERSION):
+    return f"""EqnTide {release_version} for macOS
+==================================================
+
+1. Install / Cài đặt:
+   Drag EqnTide.app into Applications.
+   Kéo EqnTide.app vào thư mục Applications.
+
+2. First Launch (unsigned open-source build) / Mở lần đầu:
+   Because this release is not Apple-notarized, clear Gatekeeper quarantine once:
+     xattr -cr /Applications/EqnTide.app
+   Then open /Applications/EqnTide.app normally.
+
+3. Default Tested Office Suite — NidoOffice:
+   - Recommended formats: "To OMML" (editable native math) and
+     "To Modern MathType" (EMF or PNG preview). Both pass NidoOffice docs check
+     with 0 errors and crisp STIX Two Math rendering.
+   - Note: Keep --omml-fallback disabled when opening .docx files in NidoOffice.
+
+4. Optional CLI & Local Bridge (127.0.0.1:17890):
+   bash /Applications/EqnTide.app/Contents/Resources/scripts/install-macos.sh
+   (Run with --uninstall to remove the CLI symlink and LaunchAgent.)
+"""
+
+
+def populate_macos_app(app_dir, binary_dir, release_version=VERSION, codesign_bundle=True):
+    """Assemble an Apple-standard, codesign-clean EqnTide.app bundle."""
+    import importlib.util
+
+    render_spec = importlib.util.spec_from_file_location("render_icons", ROOT / "scripts/assets/render_icons.py")
+    render_mod = importlib.util.module_from_spec(render_spec)
+    render_spec.loader.exec_module(render_mod)
+    if render_mod.check_all() != 0:
+        raise RuntimeError("Rendered Tabler PNG icons are out of sync; run python3 scripts/assets/render_icons.py")
+
+    brand_spec = importlib.util.spec_from_file_location("export_brand_icons", ROOT / "scripts/assets/export_brand_icons.py")
+    brand_mod = importlib.util.module_from_spec(brand_spec)
+    brand_spec.loader.exec_module(brand_mod)
+    if brand_mod.check_all() != 0:
+        raise RuntimeError("Brand icons (including assets/brand/icon.icns) failed validation.")
+
+    contents = app_dir / "Contents"
+    macos_dir = contents / "MacOS"
+    resources = contents / "Resources"
+    macos_dir.mkdir(parents=True, exist_ok=True)
+    resources.mkdir(parents=True, exist_ok=True)
+
+    (contents / "Info.plist").write_bytes(macos_info_plist(release_version))
+
+    for name in ("eqntide-cli", "eqntide-desktop"):
+        binary = binary_dir / name
+        if not binary.is_file():
+            raise FileNotFoundError(
+                f"Missing built binary '{binary}'. Build the full workspace first "
+                "(e.g. `cargo build --workspace --release --locked`)."
+            )
+        dst = macos_dir / name
+        shutil.copy2(binary, dst)
+        dst.chmod(0o755)
+
+    shutil.copy2(ROOT / "assets/brand/icon.icns", resources / "EqnTide.icns")
+    shutil.copytree(ROOT / "addins/wps-docs", resources / "wps-addin")
+    shutil.copytree(ROOT / "addins/wps-slides", resources / "wps-slides-addin")
+    (resources / "word-template").mkdir()
+    shutil.copy2(ROOT / "addins/word/EqnTide.dotm", resources / "word-template/EqnTide.dotm")
+    (resources / "powerpoint-template").mkdir()
+    shutil.copy2(ROOT / "addins/powerpoint/EqnTide.ppam", resources / "powerpoint-template/EqnTide.ppam")
+    for name in ("README.md", "LICENSE", "NOTICE"):
+        shutil.copy2(ROOT / name, resources / name)
+    (resources / "icons").mkdir()
+    shutil.copy2(ROOT / "assets/brand/icon.png", resources / "icons/icon.png")
+    shutil.copy2(ROOT / "assets/brand/icon.icns", resources / "icons/icon.icns")
+    shutil.copy2(ROOT / "assets/icons/sources/tabler/LICENSE.txt", resources / "icons/tabler-LICENSE.txt")
+    shutil.copytree(ROOT / "assets/fonts", resources / "fonts", ignore=shutil.ignore_patterns("*.pdf"))
+    (resources / "scripts").mkdir()
+    for script in ("install-macos.sh", "install-addin.sh", "configure_wps.py"):
+        dst_script = resources / "scripts" / script
+        shutil.copy2(ROOT / "scripts/install" / script, dst_script)
+        if script.endswith(".sh"):
+            dst_script.chmod(0o755)
+
+    if codesign_bundle and sys.platform == "darwin" and shutil.which("codesign"):
+        subprocess.run(
+            ["codesign", "--force", "--deep", "--sign", "-", str(app_dir)],
+            check=True,
+        )
 
 
 def desktop_entry(executable):
@@ -289,7 +441,7 @@ def main():
     parser.add_argument("--target")
     parser.add_argument("--print-version", action="store_true", help="Print the resolved release version and exit")
     parser.add_argument("--profile", default="release")
-    parser.add_argument("--format", choices=("portable", "deb", "rpm", "all"), default="portable")
+    parser.add_argument("--format", choices=("portable", "deb", "rpm", "dmg", "all"), default="portable")
     parser.add_argument(
         "--allow-host-glibc",
         action="store_true",
@@ -304,11 +456,24 @@ def main():
         return
     if not args.target:
         parser.error("--target is required when packaging")
-    if not any(platform in args.target for platform in ("linux", "windows")):
-        parser.error("Only Linux and Windows packaging is supported; macOS support is temporarily disabled (no test hardware).")
-    windows = "windows" in args.target
+    try:
+        platform_label = platform_name_for_target(args.target)
+    except RuntimeError as error:
+        parser.error(str(error))
+    windows = platform_label == "windows"
+    macos = platform_label == "macos"
     arch_label = arch_label_for_target(args.target)
-    if not windows:
+    if macos:
+        if args.format in ("deb", "rpm"):
+            parser.error(f"Format '--format {args.format}' is only supported on Linux targets.")
+        if args.format in ("dmg", "all") and shutil.which("hdiutil") is None:
+            parser.error(
+                "Missing packaging tools in PATH: hdiutil. "
+                "Run macOS DMG packaging on macOS or use --format portable for TAR.GZ only."
+            )
+    elif not windows:
+        if args.format == "dmg":
+            parser.error("Format '--format dmg' is only supported on macOS targets.")
         missing_tools = [
             tool for tool, formats in (("dpkg-deb", ("deb", "all")), ("rpmbuild", ("rpm", "all")))
             if args.format in formats and shutil.which(tool) is None
@@ -322,14 +487,50 @@ def main():
     binary_dir = ROOT / "target" / args.target / args.profile
     if not binary_dir.exists():
         binary_dir = ROOT / "target" / args.profile
-    if not windows:
+    if macos:
+        validate_macos_binaries(binary_dir, args.target)
+    elif not windows:
         validate_linux_elf_abi(binary_dir, allow_host_glibc=args.allow_host_glibc)
     args.output = output_directory(args.output, args.target, release_version)
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="eqntide-package-") as temp:
         temp = Path(temp)
-        platform_label = "windows" if windows else "linux"
         label = f"eqntide-{release_version}-{platform_label}-{arch_label}"
+        if macos:
+            app_dir = temp / "EqnTide.app"
+            populate_macos_app(app_dir, binary_dir, release_version)
+            if args.format in ("portable", "all"):
+                archive = args.output / f"{label}.tar.gz"
+                with tarfile.open(archive, "w:gz") as file:
+                    file.add(app_dir, arcname="EqnTide.app")
+                print(archive)
+            if args.format in ("dmg", "all"):
+                dmg_stage = temp / "dmg-stage"
+                dmg_stage.mkdir()
+                shutil.copytree(app_dir, dmg_stage / "EqnTide.app", symlinks=True)
+                (dmg_stage / "Applications").symlink_to("/Applications")
+                (dmg_stage / "README-macOS.txt").write_text(
+                    macos_readme_text(release_version),
+                    encoding="utf-8",
+                )
+                dmg_output = args.output / f"{label}.dmg"
+                subprocess.run(
+                    [
+                        "hdiutil",
+                        "create",
+                        "-volname",
+                        f"EqnTide {release_version}",
+                        "-srcfolder",
+                        str(dmg_stage),
+                        "-ov",
+                        "-format",
+                        "UDZO",
+                        str(dmg_output),
+                    ],
+                    check=True,
+                )
+                print(dmg_output)
+            return
         stage = temp / label
         stage.mkdir()
         populate(stage, binary_dir, windows)

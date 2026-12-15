@@ -54,11 +54,31 @@ pub fn build_github_issue_url(version: &str, os: &str, arch: &str) -> String {
 }
 
 /// Fetches release JSON from `api_url` and evaluates whether a newer stable update exists.
+#[cfg(test)]
 pub(super) fn check_latest_release(
     api_url: &str,
     current_version: &str,
     install_mode: InstallMode,
     is_windows: bool,
+) -> Result<UpdateCheckOutcome, String> {
+    check_latest_release_for_platform(
+        api_url,
+        current_version,
+        install_mode,
+        is_windows,
+        false,
+        std::env::consts::ARCH,
+    )
+}
+
+/// Fetches release JSON from `api_url` and evaluates whether a newer stable update exists for the active platform.
+pub(super) fn check_latest_release_for_platform(
+    api_url: &str,
+    current_version: &str,
+    install_mode: InstallMode,
+    is_windows: bool,
+    is_macos: bool,
+    arch: &str,
 ) -> Result<UpdateCheckOutcome, String> {
     let mut builder = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
@@ -82,7 +102,14 @@ pub(super) fn check_latest_release(
                 .body_mut()
                 .read_json()
                 .map_err(|err| format!("Invalid GitHub release response: {err}"))?;
-            evaluate_release_payload(&payload, current_version, install_mode, is_windows)
+            evaluate_release_payload_for_platform(
+                &payload,
+                current_version,
+                install_mode,
+                is_windows,
+                is_macos,
+                arch,
+            )
         }
         403 | 429 => {
             Err("GitHub API rate limit reached. Try again later or open GitHub Releases.".into())
@@ -93,11 +120,31 @@ pub(super) fn check_latest_release(
 }
 
 /// Evaluates a GitHub Release JSON payload against `current_version` and `install_mode`.
+#[cfg(test)]
 pub(super) fn evaluate_release_payload(
     payload: &serde_json::Value,
     current_version: &str,
     install_mode: InstallMode,
     is_windows: bool,
+) -> Result<UpdateCheckOutcome, String> {
+    evaluate_release_payload_for_platform(
+        payload,
+        current_version,
+        install_mode,
+        is_windows,
+        false,
+        std::env::consts::ARCH,
+    )
+}
+
+/// Evaluates a GitHub Release JSON payload against `current_version`, `install_mode`, and target platform.
+pub(super) fn evaluate_release_payload_for_platform(
+    payload: &serde_json::Value,
+    current_version: &str,
+    install_mode: InstallMode,
+    is_windows: bool,
+    is_macos: bool,
+    arch: &str,
 ) -> Result<UpdateCheckOutcome, String> {
     if payload["draft"].as_bool() == Some(true) || payload["prerelease"].as_bool() == Some(true) {
         return Ok(UpdateCheckOutcome::UpToDate);
@@ -129,8 +176,18 @@ pub(super) fn evaluate_release_payload(
 
     let windows_setup = select_matching_asset(payload, "-windows-x64-setup.exe")
         .or_else(|| select_matching_asset(payload, "-setup.exe"));
+    let macos_arch = macos_arch_label(arch);
+    let macos_dmg =
+        macos_arch.and_then(|label| select_matching_asset(payload, &format!("-macos-{label}.dmg")));
+    let macos_tarball = macos_arch
+        .and_then(|label| select_matching_asset(payload, &format!("-macos-{label}.tar.gz")));
     let download_url = if is_windows {
         windows_setup
+            .as_ref()
+            .map(|item| item.url.clone())
+            .unwrap_or_else(|| release_url.clone())
+    } else if is_macos {
+        macos_dmg
             .as_ref()
             .map(|item| item.url.clone())
             .unwrap_or_else(|| release_url.clone())
@@ -148,6 +205,7 @@ pub(super) fn evaluate_release_payload(
             select_matching_asset(payload, "-linux-x64.tar.gz")
                 .or_else(|| select_matching_asset(payload, ".tar.gz"))
         }
+        InstallMode::MacosAppBundle { .. } => macos_tarball,
         InstallMode::ManualFallback => None,
     };
     let checksums_url = select_exact_asset_url(payload, CHECKSUMS_ASSET_NAME);
@@ -163,6 +221,14 @@ pub(super) fn evaluate_release_payload(
         checksums_url,
         install_mode,
     }))
+}
+
+fn macos_arch_label(arch: &str) -> Option<&'static str> {
+    match arch {
+        "aarch64" => Some("arm64"),
+        "x86_64" => Some("x64"),
+        _ => None,
+    }
 }
 
 fn is_loopback_http_url(url: &str) -> bool {
@@ -263,6 +329,22 @@ mod tests {
                     "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.tar.gz"
                 },
                 {
+                    "name": "eqntide-0.12.0-macos-arm64.dmg",
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-macos-arm64.dmg"
+                },
+                {
+                    "name": "eqntide-0.12.0-macos-arm64.tar.gz",
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-macos-arm64.tar.gz"
+                },
+                {
+                    "name": "eqntide-0.12.0-macos-x64.dmg",
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-macos-x64.dmg"
+                },
+                {
+                    "name": "eqntide-0.12.0-macos-x64.tar.gz",
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-macos-x64.tar.gz"
+                },
+                {
                     "name": "SHA256SUMS.txt",
                     "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/SHA256SUMS.txt"
                 }
@@ -311,6 +393,24 @@ mod tests {
         };
         assert!(!manual_rel.can_self_update());
         assert_eq!(manual_rel.download_url, manual_rel.release_url);
+
+        let mac_mode = InstallMode::MacosAppBundle {
+            app_dir: PathBuf::from("/Applications/EqnTide.app"),
+        };
+        let UpdateCheckOutcome::Available(mac_rel) = evaluate_release_payload_for_platform(
+            &payload, "0.11.0", mac_mode, false, true, "aarch64",
+        )
+        .unwrap() else {
+            panic!("expected macOS arm64 release");
+        };
+        assert!(mac_rel.can_self_update());
+        assert_eq!(
+            mac_rel.asset.as_ref().unwrap().name,
+            "eqntide-0.12.0-macos-arm64.tar.gz"
+        );
+        assert!(mac_rel
+            .download_url
+            .ends_with("/eqntide-0.12.0-macos-arm64.dmg"));
     }
 
     #[test]

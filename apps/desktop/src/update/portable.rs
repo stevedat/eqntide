@@ -1,17 +1,17 @@
-//! Safe Linux portable `.tar.gz` extraction, rollback-protected replacement, and session refresh.
+//! Safe Unix portable/bundle `.tar.gz` extraction, rollback-protected replacement, and session refresh.
 
 use super::UpdateInstallOutcome;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use flate2::read::GzDecoder;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::io::Read;
 use std::path::Path;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 use std::path::{Component, PathBuf};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::process::Command;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MAX_TAR_METADATA_BYTES: u64 = 1024 * 1024;
 
 /// Executes a verified portable `.tar.gz` update under `install_dir`.
@@ -32,8 +32,26 @@ pub(super) fn run_linux_portable_install(
     apply_portable_tar_gz_update(staged_archive, install_dir, true)
 }
 
+/// Executes a verified macOS `EqnTide.app` `.tar.gz` update under `app_dir`.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn run_macos_bundle_install(
+    _staged_archive: &Path,
+    _app_dir: &Path,
+) -> Result<UpdateInstallOutcome, String> {
+    Err("macOS app bundle installation is only supported on macOS.".into())
+}
+
+/// Executes a verified macOS `EqnTide.app` `.tar.gz` update under `app_dir`.
+#[cfg(target_os = "macos")]
+pub(super) fn run_macos_bundle_install(
+    staged_archive: &Path,
+    app_dir: &Path,
+) -> Result<UpdateInstallOutcome, String> {
+    apply_macos_bundle_tar_gz_update(staged_archive, app_dir, true)
+}
+
 /// Validates an archive entry path, ensuring it stays within a single top-level directory.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(super) fn validate_archive_entry_path(
     raw_path: &str,
     expected_root: &mut Option<String>,
@@ -63,7 +81,7 @@ pub(super) fn validate_archive_entry_path(
 }
 
 /// Validates that a symlink target relative to `entry_rel_path`'s parent stays inside the root.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(super) fn validate_symlink_target(
     entry_rel_path: &Path,
     link_target: &str,
@@ -109,7 +127,7 @@ pub(super) fn validate_symlink_target(
     Ok(stack.into_iter().collect())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Default)]
 struct PaxOverrides {
     path: Option<String>,
@@ -117,7 +135,7 @@ struct PaxOverrides {
     size: Option<u64>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 enum PendingLink {
     Symlink {
         rel_path: PathBuf,
@@ -130,7 +148,7 @@ enum PendingLink {
     },
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
 fn apply_portable_tar_gz_update(
     staged_archive: &Path,
     install_dir: &Path,
@@ -176,7 +194,72 @@ fn apply_portable_tar_gz_update(
     )))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "macos", all(target_os = "linux", test)))]
+fn apply_macos_bundle_tar_gz_update(
+    staged_archive: &Path,
+    app_dir: &Path,
+    run_session_refresh: bool,
+) -> Result<UpdateInstallOutcome, String> {
+    let stage_temp = tempfile::Builder::new()
+        .prefix(".eqntide-update-stage-")
+        .tempdir_in(app_dir)
+        .map_err(|err| format!("Could not create app bundle update staging directory: {err}"))?;
+    let stage_root = stage_temp.path();
+
+    extract_portable_tar_gz(staged_archive, stage_root)?;
+
+    let staged_plist = stage_root.join("Contents/Info.plist");
+    let staged_desktop = stage_root.join("Contents/MacOS/eqntide-desktop");
+    let staged_cli = stage_root.join("Contents/MacOS/eqntide-cli");
+    if !staged_plist.is_file() || !staged_desktop.is_file() || !staged_cli.is_file() {
+        return Err(
+            "Update archive is missing required EqnTide.app bundle files (Info.plist / binaries)."
+                .into(),
+        );
+    }
+
+    ensure_executable(&staged_desktop)?;
+    ensure_executable(&staged_cli)?;
+    for rel_script in [
+        "Contents/Resources/scripts/install-macos.sh",
+        "Contents/Resources/scripts/install-addin.sh",
+    ] {
+        let candidate = stage_root.join(rel_script);
+        if candidate.is_file() {
+            ensure_executable(&candidate)?;
+        }
+    }
+
+    swap_staged_tree_with_rollback(stage_root, app_dir)?;
+
+    if run_session_refresh {
+        refresh_macos_integrations(app_dir);
+    }
+
+    Ok(UpdateInstallOutcome::ReadyToRestart(Some(
+        app_dir.join("Contents/MacOS/eqntide-desktop"),
+    )))
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", test)))]
+fn refresh_macos_integrations(app_dir: &Path) {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    let launch_agent = home.join("Library/LaunchAgents/io.eqntide.bridge.plist");
+    let helper = app_dir.join("Contents/Resources/scripts/install-macos.sh");
+    if launch_agent.is_file() && helper.is_file() {
+        let _ = Command::new("/bin/bash")
+            .arg(&helper)
+            .env(
+                "PATH",
+                "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            )
+            .output();
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn ensure_executable(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let metadata = std::fs::metadata(path)
@@ -195,7 +278,7 @@ fn ensure_executable(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn swap_staged_tree_with_rollback(stage_root: &Path, install_dir: &Path) -> Result<(), String> {
     let backup_temp = tempfile::Builder::new()
         .prefix(".eqntide-update-backup-")
@@ -246,7 +329,7 @@ fn swap_staged_tree_with_rollback(stage_root: &Path, install_dir: &Path) -> Resu
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn rollback_swapped(swapped: &[(PathBuf, Option<PathBuf>)]) {
     for (dst, backup) in swapped.iter().rev() {
         if dst.is_dir() && !dst.is_symlink() {
@@ -260,7 +343,7 @@ fn rollback_swapped(swapped: &[(PathBuf, Option<PathBuf>)]) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
 fn refresh_portable_integrations(install_dir: &Path) {
     let addin_script = install_dir.join("scripts/install-addin.sh");
     if addin_script.is_file() {
@@ -276,7 +359,7 @@ fn refresh_portable_integrations(install_dir: &Path) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", all(target_os = "macos", test)))]
 fn has_user_bridge_service_unit() -> bool {
     let config_root = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|val| !val.is_empty())
@@ -285,7 +368,7 @@ fn has_user_bridge_service_unit() -> bool {
     config_root.is_some_and(|root| root.join("systemd/user/eqntide.service").is_file())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn extract_portable_tar_gz(archive_path: &Path, stage_root: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
 
@@ -501,7 +584,7 @@ fn extract_portable_tar_gz(archive_path: &Path, stage_root: &Path) -> Result<(),
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn ensure_no_symlink_ancestors(stage_root: &Path, rel_path: &Path) -> Result<(), String> {
     let mut current = stage_root.to_path_buf();
     for component in rel_path.components() {
@@ -518,7 +601,7 @@ fn ensure_no_symlink_ancestors(stage_root: &Path, rel_path: &Path) -> Result<(),
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn parse_pax_records(data: &[u8]) -> Result<PaxOverrides, String> {
     let text = std::str::from_utf8(data)
         .map_err(|_| "Archive contains non-UTF-8 PAX header.".to_string())?;
@@ -554,7 +637,7 @@ fn parse_pax_records(data: &[u8]) -> Result<PaxOverrides, String> {
     Ok(overrides)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn read_exact_or_eof(reader: &mut impl Read, buf: &mut [u8]) -> Result<bool, String> {
     let mut filled = 0;
     while filled < buf.len() {
@@ -572,7 +655,7 @@ fn read_exact_or_eof(reader: &mut impl Read, buf: &mut [u8]) -> Result<bool, Str
     Ok(true)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn verify_tar_checksum(header: &[u8; 512]) -> Result<(), String> {
     let expected = parse_tar_octal(&header[148..156])
         .ok_or_else(|| "Invalid tar header checksum field.".to_string())?;
@@ -591,7 +674,7 @@ fn verify_tar_checksum(header: &[u8; 512]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn parse_tar_octal(field: &[u8]) -> Option<u64> {
     let text = std::str::from_utf8(field).ok()?;
     let trimmed = text.trim_matches(|ch| ch == '\0' || ch == ' ');
@@ -601,7 +684,7 @@ fn parse_tar_octal(field: &[u8]) -> Option<u64> {
     u64::from_str_radix(trimmed, 8).ok()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn parse_tar_size(field: &[u8]) -> Result<u64, String> {
     if field[0] & 0x80 != 0 {
         let mut value: u64 = u64::from(field[0] & 0x7F);
@@ -613,7 +696,7 @@ fn parse_tar_size(field: &[u8]) -> Result<u64, String> {
     parse_tar_octal(field).ok_or_else(|| "Invalid tar entry size.".to_string())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn parse_cstr(bytes: &[u8]) -> String {
     let end = bytes
         .iter()
@@ -622,7 +705,7 @@ fn parse_cstr(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn parse_ustar_name(header: &[u8; 512]) -> String {
     let name = parse_cstr(&header[0..100]);
     let prefix = parse_cstr(&header[345..500]);
@@ -633,7 +716,7 @@ fn parse_ustar_name(header: &[u8; 512]) -> String {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn read_tar_metadata_padded(reader: &mut impl Read, size: u64) -> Result<Vec<u8>, String> {
     if size > MAX_TAR_METADATA_BYTES {
         return Err(format!(
@@ -651,7 +734,7 @@ fn read_tar_metadata_padded(reader: &mut impl Read, size: u64) -> Result<Vec<u8>
     Ok(data)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn copy_tar_data_padded(
     reader: &mut impl Read,
     size: u64,
@@ -672,7 +755,7 @@ fn copy_tar_data_padded(
     skip_tar_padding(reader, size)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn skip_tar_padding(reader: &mut impl Read, size: u64) -> Result<(), String> {
     let remainder = (size % 512) as usize;
     if remainder > 0 {
@@ -685,7 +768,7 @@ fn skip_tar_padding(reader: &mut impl Read, size: u64) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn validate_relative_path_no_escape(raw_path: &str) -> Result<PathBuf, String> {
     if raw_path.is_empty() || raw_path.contains('\0') || raw_path.starts_with(['/', '\\']) {
         return Err(format!("Rejected unsafe archive path: '{raw_path}'."));
@@ -735,7 +818,7 @@ mod tests {
         assert!(validate_symlink_target(Path::new("bin/app"), "/etc/passwd").is_err());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn portable_tar_gz_rejects_symlink_chain_hardlink_escape_and_performs_atomic_swap() {
         use flate2::write::GzEncoder;
@@ -877,6 +960,55 @@ mod tests {
         assert_eq!(
             std::fs::read(install_dir.join("scripts/cli-link")).unwrap(),
             b"new-cli"
+        );
+
+        // 4. macOS EqnTide.app bundle tarball swaps Contents atomically and returns bundle binary path.
+        let app_dir = dir.path().join("EqnTide.app");
+        std::fs::create_dir_all(app_dir.join("Contents/MacOS")).unwrap();
+        std::fs::write(app_dir.join("Contents/Info.plist"), b"old-plist").unwrap();
+        std::fs::write(app_dir.join("Contents/MacOS/eqntide-desktop"), b"old-mac").unwrap();
+        std::fs::write(app_dir.join("Contents/MacOS/eqntide-cli"), b"old-cli").unwrap();
+        let mac_tgz = dir.path().join("macos.tar.gz");
+        std::fs::write(
+            &mac_tgz,
+            build_tgz(&[
+                ("EqnTide.app/", b'5', b"", "", 0o755),
+                ("EqnTide.app/Contents/", b'5', b"", "", 0o755),
+                (
+                    "EqnTide.app/Contents/Info.plist",
+                    b'0',
+                    b"new-plist",
+                    "",
+                    0o644,
+                ),
+                ("EqnTide.app/Contents/MacOS/", b'5', b"", "", 0o755),
+                (
+                    "EqnTide.app/Contents/MacOS/eqntide-desktop",
+                    b'0',
+                    b"new-mac",
+                    "",
+                    0o755,
+                ),
+                (
+                    "EqnTide.app/Contents/MacOS/eqntide-cli",
+                    b'0',
+                    b"new-cli",
+                    "",
+                    0o755,
+                ),
+            ]),
+        )
+        .unwrap();
+        let mac_outcome = apply_macos_bundle_tar_gz_update(&mac_tgz, &app_dir, false).unwrap();
+        assert_eq!(
+            mac_outcome,
+            UpdateInstallOutcome::ReadyToRestart(Some(
+                app_dir.join("Contents/MacOS/eqntide-desktop")
+            ))
+        );
+        assert_eq!(
+            std::fs::read(app_dir.join("Contents/MacOS/eqntide-desktop")).unwrap(),
+            b"new-mac"
         );
     }
 }

@@ -849,21 +849,55 @@ class SupportedPlatforms(unittest.TestCase):
                 populate.assert_not_called()
                 self.assertFalse(output.exists(), 'missing tools must not create partial output')
 
-    def test_macos_packaging_is_rejected_before_staging(self):
-        from unittest.mock import patch
+    def test_macos_packaging_layout_icns_macho_and_hdiutil_gate(self):
         import contextlib
         import io
+        import plistlib
+        import struct
+        from unittest.mock import patch
+
         with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp) / 'unsupported-output'
-            for target in ('aarch64-apple-darwin', 'x86_64-apple-darwin'):
-                stderr = io.StringIO()
-                with self.subTest(target=target), patch.object(sys, 'argv', ['package_native.py', '--target', target, '--output', str(output)]), patch.object(pack, 'populate') as populate, contextlib.redirect_stderr(stderr):
-                    with self.assertRaises(SystemExit) as error:
-                        pack.main()
-                    self.assertEqual(error.exception.code, 2)
-                    self.assertIn('macOS support is temporarily disabled', stderr.getvalue())
-                    populate.assert_not_called()
-                    self.assertFalse(output.exists())
+            tmp_path = Path(tmp)
+            # 1. Missing hdiutil fails fast before staging when --format dmg or all is requested.
+            output = tmp_path / 'dmg-missing-tool'
+            stderr = io.StringIO()
+            with patch.object(pack, 'validate_versions'), \
+                    patch.object(pack, 'resolve_release_version', return_value=pack.VERSION), \
+                    patch.object(pack.shutil, 'which', return_value=None), \
+                    patch.object(pack, 'populate_macos_app') as populate_mac, \
+                    patch.object(sys, 'argv', ['package_native.py', '--target', 'aarch64-apple-darwin', '--format', 'all', '--output', str(output)]), \
+                    contextlib.redirect_stderr(stderr), \
+                    self.assertRaises(SystemExit) as error:
+                pack.main()
+            self.assertEqual(error.exception.code, 2)
+            self.assertIn('Missing packaging tools in PATH: hdiutil', stderr.getvalue())
+            populate_mac.assert_not_called()
+            self.assertFalse(output.exists())
+
+            # 2. Mach-O validator accepts matching thin 64-bit Mach-O and rejects wrong CPU/ELF.
+            bin_dir = tmp_path / 'bins'
+            bin_dir.mkdir()
+            arm64_header = struct.pack('<4I', 0xFEEDFACF, 0x0100000C, 0, 2) + (b'\x00' * 16)
+            x64_header = struct.pack('<4I', 0xFEEDFACF, 0x01000007, 0, 2) + (b'\x00' * 16)
+            for name in ('eqntide-cli', 'eqntide-desktop'):
+                (bin_dir / name).write_bytes(arm64_header)
+            pack.validate_macos_binaries(bin_dir, 'aarch64-apple-darwin')
+            with self.assertRaises(RuntimeError):
+                pack.validate_macos_binaries(bin_dir, 'x86_64-apple-darwin')
+            for name in ('eqntide-cli', 'eqntide-desktop'):
+                (bin_dir / name).write_bytes(x64_header)
+            pack.validate_macos_binaries(bin_dir, 'x86_64-apple-darwin')
+
+            # 3. populate_macos_app creates codesign-clean layout (only binaries in Contents/MacOS, icon & scripts in Contents/Resources).
+            app_dir = tmp_path / 'EqnTide.app'
+            pack.populate_macos_app(app_dir, bin_dir, pack.VERSION, codesign_bundle=False)
+            plist = plistlib.loads((app_dir / 'Contents/Info.plist').read_bytes())
+            self.assertEqual(plist['CFBundleIconFile'], 'EqnTide')
+            self.assertEqual(plist['CFBundleExecutable'], 'eqntide-desktop')
+            self.assertEqual(sorted(p.name for p in (app_dir / 'Contents/MacOS').iterdir()), ['eqntide-cli', 'eqntide-desktop'])
+            self.assertTrue((app_dir / 'Contents/Resources/EqnTide.icns').is_file())
+            self.assertTrue((app_dir / 'Contents/Resources/scripts/install-macos.sh').is_file())
+            self.assertIn('NidoOffice', pack.macos_readme_text(pack.VERSION))
 
 
 class LinuxPortableBuildAndAbiGateTests(unittest.TestCase):

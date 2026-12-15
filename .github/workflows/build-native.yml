@@ -21,6 +21,10 @@ jobs:
             os: ubuntu-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
+          - target: aarch64-apple-darwin
+            os: macos-15-intel
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -65,6 +69,9 @@ jobs:
       - name: Build native desktop and CLI (Windows)
         if: runner.os == 'Windows'
         run: cargo build --workspace --release --locked --target ${{ matrix.target }}
+      - name: Build native desktop and CLI (macOS)
+        if: runner.os == 'macOS'
+        run: cargo build --workspace --release --locked --target ${{ matrix.target }}
       - name: Linux executable smoke
         if: runner.os == 'Linux'
         run: |
@@ -78,6 +85,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $desktop = Start-Process -FilePath "target/${{ matrix.target }}/release/eqntide-desktop.exe" -ArgumentList '--version' -PassThru -Wait
           if ($desktop.ExitCode -ne 0) { exit $desktop.ExitCode }
+      - name: macOS executable smoke
+        if: runner.os == 'macOS'
+        run: |
+          host_arch="$(uname -m)"
+          if [[ ("${host_arch}" == "x86_64" && "${{ matrix.target }}" == "x86_64-apple-darwin") || ("${host_arch}" == "arm64" && "${{ matrix.target }}" == "aarch64-apple-darwin") ]]; then
+            ./target/${{ matrix.target }}/release/eqntide-cli --version
+            ./target/${{ matrix.target }}/release/eqntide-desktop --version
+          else
+            file "./target/${{ matrix.target }}/release/eqntide-cli" "./target/${{ matrix.target }}/release/eqntide-desktop"
+          fi
+      - name: Package macOS (.app, .tar.gz, .dmg)
+        if: runner.os == 'macOS'
+        run: |
+          python scripts/packaging/package_native.py --target ${{ matrix.target }} --format all
+          release_version="$(python scripts/packaging/package_native.py --print-version)"
+          arch_label="arm64"
+          if [[ "${{ matrix.target }}" == x86_64-* ]]; then arch_label="x64"; fi
+          dmg_path="dist/macos/${release_version}/eqntide-${release_version}-macos-${arch_label}.dmg"
+          hdiutil verify "${dmg_path}"
+          mount_dir="$(mktemp -d)"
+          hdiutil attach "${dmg_path}" -nobrowse -readonly -mountpoint "${mount_dir}"
+          trap 'hdiutil detach "${mount_dir}" -force >/dev/null 2>&1 || true; rmdir "${mount_dir}" 2>/dev/null || true' EXIT
+          codesign --verify --deep --strict "${mount_dir}/EqnTide.app"
+          test -f "${mount_dir}/EqnTide.app/Contents/Resources/EqnTide.icns"
+          test -f "${mount_dir}/EqnTide.app/Contents/Resources/scripts/install-macos.sh"
+          test -f "${mount_dir}/README-macOS.txt"
+          test -L "${mount_dir}/Applications"
       - name: Package Linux
         if: runner.os == 'Linux'
         run: python scripts/packaging/package_native.py --target ${{ matrix.target }} --format all
@@ -136,3 +170,4 @@ jobs:
             dist/*/*/*.deb
             dist/*/*/*.rpm
             dist/*/*/*.exe
+            dist/*/*/*.dmg

@@ -42,10 +42,12 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
             dist/*/*/*.tar.gz
             dist/*/*/*.deb
             dist/*/*/*.rpm
             dist/*/*/*.exe
+            dist/*/*/*.dmg
             dist/SHA256SUMS.txt

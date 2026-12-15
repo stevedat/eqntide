@@ -24,11 +24,15 @@ def validate_tag(tag, version):
 
 
 def expected_assets(root, release):
-    """Return the deterministic list of expected Windows/Linux release asset paths."""
+    """Return the deterministic list of expected Linux, Windows, and macOS release asset paths."""
     linux = root / "linux" / release
     windows = root / "windows" / release
+    macos = root / "macos" / release
     assets = [linux / f"eqntide-{release}-linux-x64.{suffix}" for suffix in ("tar.gz", "deb", "rpm")]
     assets.append(windows / f"eqntide-{release}-windows-x64-setup.exe")
+    for arch in ("arm64", "x64"):
+        for suffix in ("dmg", "tar.gz"):
+            assets.append(macos / f"eqntide-{release}-macos-{arch}.{suffix}")
     return sorted(assets, key=lambda path: path.name)
 
 

@@ -15,6 +15,7 @@ pub(crate) fn detect_install_mode() -> InstallMode {
     };
     let is_windows = cfg!(target_os = "windows");
     let is_linux = cfg!(target_os = "linux");
+    let is_macos = cfg!(target_os = "macos");
     let has_pkexec = is_linux && command_exists("pkexec");
     #[cfg(target_os = "linux")]
     let system_launcher = Some(Path::new(LINUX_SYSTEM_LAUNCHER_PATH));
@@ -25,6 +26,7 @@ pub(crate) fn detect_install_mode() -> InstallMode {
         &exe_path,
         is_windows,
         is_linux,
+        is_macos,
         has_pkexec,
         system_launcher,
         |prog, args| Command::new(prog).args(args).output(),
@@ -53,6 +55,9 @@ pub(super) fn install_verified_update(
         InstallMode::LinuxPortableTarGz { install_dir } => {
             portable::run_linux_portable_install(staged_path, install_dir)
         }
+        InstallMode::MacosAppBundle { app_dir } => {
+            portable::run_macos_bundle_install(staged_path, app_dir)
+        }
         InstallMode::ManualFallback => {
             Err("In-app update installation is unavailable for this installation.".into())
         }
@@ -63,6 +68,7 @@ fn detect_install_mode_with<F>(
     raw_exe_path: &Path,
     is_windows: bool,
     is_linux: bool,
+    is_macos: bool,
     has_pkexec: bool,
     system_launcher: Option<&Path>,
     mut run_query: F,
@@ -85,6 +91,17 @@ where
             return InstallMode::WindowsNsis {
                 install_dir: strip_windows_verbatim_prefix(install_dir),
             };
+        }
+        return InstallMode::ManualFallback;
+    }
+
+    if is_macos {
+        if let Some(app_dir) = macos_app_bundle_root(&exe_path) {
+            let has_plist = app_dir.join("Contents/Info.plist").is_file();
+            let has_cli = app_dir.join("Contents/MacOS/eqntide-cli").is_file();
+            if has_plist && has_cli && is_dir_writable(&app_dir) {
+                return InstallMode::MacosAppBundle { app_dir };
+            }
         }
         return InstallMode::ManualFallback;
     }
@@ -138,6 +155,24 @@ fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
         return PathBuf::from(drive_rest);
     }
     path.to_path_buf()
+}
+
+fn macos_app_bundle_root(exe_path: &Path) -> Option<PathBuf> {
+    let macos_dir = exe_path.parent()?;
+    if macos_dir.file_name().and_then(|name| name.to_str()) != Some("MacOS") {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name().and_then(|name| name.to_str()) != Some("Contents") {
+        return None;
+    }
+    let app_dir = contents_dir.parent()?;
+    let app_name = app_dir.file_name().and_then(|name| name.to_str())?;
+    if app_name.ends_with(".app") {
+        Some(app_dir.to_path_buf())
+    } else {
+        None
+    }
 }
 
 fn is_dev_target_exe(exe_path: &Path) -> bool {
@@ -436,15 +471,15 @@ mod tests {
         let dev_exe = repo_root.join("target/debug/eqntide-desktop");
         std::fs::write(&dev_exe, b"bin").unwrap();
         assert_eq!(
-            detect_install_mode_with(&dev_exe, false, true, true, None, |_, _| Ok(fake_output(
-                1, ""
-            ))),
+            detect_install_mode_with(&dev_exe, false, true, false, true, None, |_, _| Ok(
+                fake_output(1, "")
+            )),
             InstallMode::ManualFallback
         );
         assert_eq!(
-            detect_install_mode_with(&dev_exe, true, false, false, None, |_, _| Ok(fake_output(
-                1, ""
-            ))),
+            detect_install_mode_with(&dev_exe, true, false, false, false, None, |_, _| Ok(
+                fake_output(1, "")
+            )),
             InstallMode::ManualFallback
         );
 
@@ -453,9 +488,9 @@ mod tests {
         let win_exe = win_dir.join("eqntide-desktop.exe");
         std::fs::write(&win_exe, b"exe").unwrap();
         assert_eq!(
-            detect_install_mode_with(&win_exe, true, false, false, None, |_, _| Ok(fake_output(
-                1, ""
-            ))),
+            detect_install_mode_with(&win_exe, true, false, false, false, None, |_, _| Ok(
+                fake_output(1, "")
+            )),
             InstallMode::WindowsNsis {
                 install_dir: strip_windows_verbatim_prefix(
                     &std::fs::canonicalize(&win_dir).unwrap()
@@ -468,34 +503,50 @@ mod tests {
         let launcher = dir.path().join("usr_bin_eqntide-desktop");
         std::fs::write(&launcher, b"launcher").unwrap();
         assert_eq!(
-            detect_install_mode_with(&sys_exe, false, true, true, Some(&launcher), |prog, _| {
-                if prog == "dpkg" {
-                    Ok(fake_output(
-                        0,
-                        "eqntide: /usr/lib/eqntide/eqntide-desktop\n",
-                    ))
-                } else {
-                    Ok(fake_output(1, ""))
+            detect_install_mode_with(
+                &sys_exe,
+                false,
+                true,
+                false,
+                true,
+                Some(&launcher),
+                |prog, _| {
+                    if prog == "dpkg" {
+                        Ok(fake_output(
+                            0,
+                            "eqntide: /usr/lib/eqntide/eqntide-desktop\n",
+                        ))
+                    } else {
+                        Ok(fake_output(1, ""))
+                    }
                 }
-            }),
+            ),
             InstallMode::LinuxDeb {
                 exe_path: launcher.clone()
             }
         );
         assert_eq!(
-            detect_install_mode_with(&sys_exe, false, true, true, Some(&launcher), |prog, _| {
-                if prog == "rpm" {
-                    Ok(fake_output(0, "eqntide\n"))
-                } else {
-                    Ok(fake_output(1, ""))
+            detect_install_mode_with(
+                &sys_exe,
+                false,
+                true,
+                false,
+                true,
+                Some(&launcher),
+                |prog, _| {
+                    if prog == "rpm" {
+                        Ok(fake_output(0, "eqntide\n"))
+                    } else {
+                        Ok(fake_output(1, ""))
+                    }
                 }
-            }),
+            ),
             InstallMode::LinuxRpm { exe_path: launcher }
         );
         assert_eq!(
-            detect_install_mode_with(&sys_exe, false, true, false, None, |_, _| Ok(fake_output(
-                0, "eqntide"
-            ))),
+            detect_install_mode_with(&sys_exe, false, true, false, false, None, |_, _| Ok(
+                fake_output(0, "eqntide")
+            )),
             InstallMode::ManualFallback
         );
 
@@ -510,7 +561,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            detect_install_mode_with(&portable_exe, false, true, false, None, |_, _| Ok(
+            detect_install_mode_with(&portable_exe, false, true, false, false, None, |_, _| Ok(
                 fake_output(1, "")
             )),
             InstallMode::LinuxPortableTarGz {
@@ -521,10 +572,25 @@ mod tests {
         );
         // Non-Linux Unix platforms (e.g. macOS) must never resolve to LinuxPortableTarGz.
         assert_eq!(
-            detect_install_mode_with(&portable_exe, false, false, false, None, |_, _| Ok(
+            detect_install_mode_with(&portable_exe, false, false, true, false, None, |_, _| Ok(
                 fake_output(1, "")
             )),
             InstallMode::ManualFallback
+        );
+
+        let app_dir = dir.path().join("EqnTide.app");
+        std::fs::create_dir_all(app_dir.join("Contents/MacOS")).unwrap();
+        let mac_exe = app_dir.join("Contents/MacOS/eqntide-desktop");
+        std::fs::write(&mac_exe, b"desktop").unwrap();
+        std::fs::write(app_dir.join("Contents/MacOS/eqntide-cli"), b"cli").unwrap();
+        std::fs::write(app_dir.join("Contents/Info.plist"), b"<plist/>").unwrap();
+        assert_eq!(
+            detect_install_mode_with(&mac_exe, false, false, true, false, None, |_, _| Ok(
+                fake_output(1, "")
+            )),
+            InstallMode::MacosAppBundle {
+                app_dir: strip_windows_verbatim_prefix(&std::fs::canonicalize(&app_dir).unwrap())
+            }
         );
     }
 

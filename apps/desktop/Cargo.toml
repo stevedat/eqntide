@@ -39,10 +39,12 @@ zip = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita-crossfont"] }
-flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 smithay-clipboard = "0.7.3"
 x11rb = { version = "0.13", default-features = false }
 url = "2"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 mouse_position = "0.1.4"

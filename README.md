@@ -17,7 +17,29 @@ A standalone, high-performance **bidirectional math equation converter and edito
 
 ## Installation & Office Integration
 
-> **Platform scope:** Official release bundles currently target **Windows (x64)** and **Linux (x64)**; **macOS (Apple Silicon)** native builds and workspace tests are verified in CI and can be built directly from source. Word and PowerPoint use VBA global add-ins (`.dotm` / `.ppam`); WPS Office uses JS add-ins for Writer (`wps`) and Presentation (`wpp`). All add-ins talk to the local bridge on `http://127.0.0.1:17890` — everything stays offline with no telemetry (only **About → Check for updates** queries GitHub Releases on demand).
+> **Platform scope:** Full native releases are built and checksum-verified for **Windows (x64)**, **Linux (x64)**, and **macOS (Apple Silicon `arm64` & Intel `x64`)**.
+> - **Default tested Office suite on macOS:** **NidoOffice** (verified 0-error via `nidooffice docs check` & visual `nidooffice render` across both **To OMML** and **To Modern MathType** EMF/PNG modes; keep `--omml-fallback` disabled for NidoOffice).
+> - **Also supported:** Microsoft Word & PowerPoint (VBA `.dotm` / `.ppam` on Windows) and WPS Office Writer/Presentation (JS add-ins). All integrations talk locally to `http://127.0.0.1:17890` — fully offline with no telemetry (only **About → Check for updates** queries GitHub Releases on demand).
+
+### macOS (Apple Silicon & Intel — Default Tested with NidoOffice)
+
+1. Download **`eqntide-<version>-macos-arm64.dmg`** (Apple Silicon M1–M4) or **`eqntide-<version>-macos-x64.dmg`** (Intel) from [GitHub Releases](https://github.com/stevedat/eqntide/releases/latest) (or the matching `.tar.gz` bundle).
+2. Open the `.dmg` and drag **`EqnTide.app`** into **`Applications`**.
+3. **First launch (unsigned open-source build):** Clear macOS Gatekeeper quarantine once in Terminal, then open EqnTide normally:
+   ```bash
+   xattr -cr /Applications/EqnTide.app
+   open /Applications/EqnTide.app
+   ```
+4. **Using with NidoOffice (recommended defaults):**
+   - **To OMML** (Desktop Editor & Batch default): Editable native math in NidoOffice.
+   - **To Modern MathType** (`--preview emf` or `--preview png`): Crisp vector/raster STIX Two Math rendering in NidoOffice, Word, and WPS.
+   - **Avoid `--omml-fallback`** for NidoOffice (NidoOffice skips `<mc:AlternateContent>` equations).
+   - Run the reproducible verification check anytime: `python3 scripts/checks/verify_nidooffice.py`.
+5. **Optional CLI symlink & background bridge (`127.0.0.1:17890`):**
+   ```bash
+   bash /Applications/EqnTide.app/Contents/Resources/scripts/install-macos.sh
+   # Add --uninstall to remove the CLI symlink and LaunchAgent
+   ```
 
 ### Windows
 

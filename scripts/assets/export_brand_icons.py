@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOGO_SVG = ROOT / "assets/brand/logo.svg"
 BRAND_PNG = ROOT / "assets/brand/icon.png"
 BRAND_ICO = ROOT / "assets/brand/icon.ico"
+BRAND_ICNS = ROOT / "assets/brand/icon.icns"
 WPS_ICON_32 = ROOT / "addins/wps-docs/assets/icon-32.png"
 WPS_ICON_64 = ROOT / "addins/wps-docs/assets/icon-64.png"
 WPS_SLIDES_ICON_32 = ROOT / "addins/wps-slides/assets/icon-32.png"
@@ -262,6 +263,57 @@ def build_ico(entries: list[tuple[int, bytes]]) -> bytes:
     return header + bytes(directory) + bytes(payloads)
 
 
+def build_icns(entries: list[tuple[bytes, bytes]]) -> bytes:
+    """Assemble an Apple .icns container from `(fourcc_ostype, png_bytes)` pairs."""
+    body = bytearray()
+    for ostype, data in entries:
+        if len(ostype) != 4:
+            raise ValueError(f"ICNS OSType must be 4 bytes, got {ostype!r}")
+        body += struct.pack(">4sI", ostype, 8 + len(data)) + data
+    return struct.pack(">4sI", b"icns", 8 + len(body)) + bytes(body)
+
+
+def check_icns(icns_path: Path) -> list[str]:
+    """Validate Apple .icns magic, container length, and embedded PNG icon chunks."""
+    errors: list[str] = []
+    if not icns_path.is_file():
+        return [f"Missing exported ICNS: {icns_path}"]
+    data = icns_path.read_bytes()
+    if len(data) < 8:
+        return [f"{icns_path}: truncated ICNS header"]
+    magic, declared_len = struct.unpack(">4sI", data[:8])
+    if magic != b"icns":
+        return [f"{icns_path}: invalid ICNS magic {magic!r}"]
+    if declared_len != len(data):
+        return [f"{icns_path}: ICNS length mismatch (header={declared_len}, actual={len(data)})"]
+    pos = 8
+    png_sizes: set[int] = set()
+    chunk_count = 0
+    while pos < len(data):
+        if pos + 8 > len(data):
+            errors.append(f"{icns_path}: truncated ICNS chunk header at offset {pos}")
+            break
+        ostype, chunk_len = struct.unpack(">4sI", data[pos : pos + 8])
+        if chunk_len < 8 or pos + chunk_len > len(data):
+            errors.append(f"{icns_path}: out-of-bounds chunk {ostype!r} length={chunk_len}")
+            break
+        payload = data[pos + 8 : pos + chunk_len]
+        if payload[:8] == b"\x89PNG\r\n\x1a\n":
+            try:
+                w, h, _bits, _col = png_info_from_bytes(payload, f"{icns_path}[{ostype.decode('ascii', 'replace')}]")
+                if w == h:
+                    png_sizes.add(w)
+            except ValueError as exc:
+                errors.append(str(exc))
+        chunk_count += 1
+        pos += chunk_len
+    if chunk_count == 0:
+        errors.append(f"{icns_path}: ICNS container has no icon chunks")
+    if not ({256, 512} & png_sizes):
+        errors.append(f"{icns_path}: expected high-resolution PNG icon chunk (256 or 512px), found {sorted(png_sizes)}")
+    return errors
+
+
 def export_all() -> None:
     if not LOGO_SVG.is_file():
         raise FileNotFoundError(f"Missing source SVG: {LOGO_SVG}")
@@ -283,8 +335,26 @@ def export_all() -> None:
 
     BRAND_ICO.parent.mkdir(parents=True, exist_ok=True)
     BRAND_ICO.write_bytes(build_ico(ico_entries))
+
+    icns_specs: tuple[tuple[bytes, int], ...] = (
+        (b"icp4", 16),
+        (b"icp5", 32),
+        (b"icp6", 64),
+        (b"ic07", 128),
+        (b"ic08", 256),
+        (b"ic09", 512),
+        (b"ic10", 1024),
+    )
+    icns_entries: list[tuple[bytes, bytes]] = []
+    with tempfile.TemporaryDirectory(prefix="eqntide-icns-") as tmp:
+        tmp_dir = Path(tmp)
+        for ostype, size in icns_specs:
+            tmp_png = tmp_dir / f"icon-{size}.png"
+            render_svg_to_png(renderer, LOGO_SVG, tmp_png, size)
+            icns_entries.append((ostype, tmp_png.read_bytes()))
+    BRAND_ICNS.write_bytes(build_icns(icns_entries))
     print(
-        f"Exported {len(PNG_TARGETS)} PNGs and {len(ico_entries)}-size ICO "
+        f"Exported {len(PNG_TARGETS)} PNGs, {len(ico_entries)}-size ICO, and {len(icns_entries)}-size ICNS "
         f"from {LOGO_SVG.relative_to(ROOT)} using {renderer}."
     )
 
@@ -362,11 +432,16 @@ def check_all() -> int:
                         f"{BRAND_ICO}: expected sizes {ICO_ALL_SIZES}, got {tuple(found_sizes)}"
                     )
 
+    errors.extend(check_icns(BRAND_ICNS))
+
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(f"Verified {len(PNG_TARGETS)} brand PNGs and {len(ICO_ALL_SIZES)}-size {BRAND_ICO.relative_to(ROOT)}.")
+    print(
+        f"Verified {len(PNG_TARGETS)} brand PNGs, {len(ICO_ALL_SIZES)}-size {BRAND_ICO.relative_to(ROOT)}, "
+        f"and {BRAND_ICNS.relative_to(ROOT)}."
+    )
     return 0
 
 

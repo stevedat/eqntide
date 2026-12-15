@@ -28,6 +28,9 @@ class ReleaseValidationTests(unittest.TestCase):
                 root = Path(temporary)
                 expected = [root / "linux" / release / f"eqntide-{release}-linux-x64.{suffix}" for suffix in ("tar.gz", "deb", "rpm")]
                 expected.append(root / "windows" / release / f"eqntide-{release}-windows-x64-setup.exe")
+                for arch in ("arm64", "x64"):
+                    for suffix in ("dmg", "tar.gz"):
+                        expected.append(root / "macos" / release / f"eqntide-{release}-macos-{arch}.{suffix}")
                 for path in expected:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(b"package")
@@ -72,14 +75,14 @@ class ReleaseValidationTests(unittest.TestCase):
             with self.subTest(release=release), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 assets = check_release.expected_assets(root, release)
-                self.assertEqual(len(assets), 4)
+                self.assertEqual(len(assets), 8)
                 for idx, path in enumerate(assets):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(f"payload-{release}-{idx}".encode())
                 manifest = check_release.write_checksums(root, release)
                 self.assertEqual(manifest, root / "SHA256SUMS.txt")
                 lines = manifest.read_text(encoding="utf-8").splitlines()
-                self.assertEqual(len(lines), 4)
+                self.assertEqual(len(lines), 8)
                 for line, path in zip(lines, assets):
                     expected_digest = hashlib.sha256(path.read_bytes()).hexdigest()
                     self.assertEqual(line, f"{expected_digest}  {path.name}")
