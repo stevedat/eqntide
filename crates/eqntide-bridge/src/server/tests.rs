@@ -2691,3 +2691,52 @@ fn host_capabilities_requires_auth_and_reports_mathtype_ole_flag() {
     #[cfg(not(windows))]
     assert!(!parsed.mathtype_ole_installed);
 }
+
+#[test]
+fn host_origin_and_token_validation_rejects_malformed_authorities_and_js_metachars() {
+    assert!(is_valid_host("127.0.0.1:17890"));
+    assert!(is_valid_host("LOCALHOST:17890"));
+    assert!(is_valid_host("[::1]:17890"));
+    assert!(!is_valid_host("[::1]evil.com"));
+    assert!(!is_valid_host("127.0.0.1:notaport"));
+    assert!(!is_valid_host("localhost@evil.com"));
+
+    assert!(!is_allowed_origin("https://localhost:443@attacker.com"));
+    assert!(!is_allowed_origin("http://[::1]evil.com"));
+    assert!(!is_allowed_origin("https://office.com:badport"));
+
+    assert!(is_valid_token_format("abcdef0123456789-_XYZ"));
+    assert!(!is_valid_token_format("short"));
+    assert!(!is_valid_token_format("abcdef0123456789\";alert(1)//"));
+    assert!(!is_valid_token_format("abcdef0123456789\\escape"));
+}
+
+#[test]
+fn session_open_respects_explicit_mathml_format_even_with_latex_text() {
+    let server = start_bridge_server("127.0.0.1:0").expect("start test server");
+    let addr = server.addr();
+    let token = server.auth_token().to_owned();
+    let mathml = r"<math><mtext>use \frac{a}{b}</mtext></math>";
+    let body = serde_json::json!({
+        "format": "mathml",
+        "data": mathml,
+        "target_mode": "omml",
+        "no_launch": true
+    })
+    .to_string();
+    let req = format!(
+        "POST /session/open HTTP/1.1\r\nHost: {addr}\r\n{BRIDGE_TOKEN_HEADER}: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let resp = send_raw_http(addr, &req);
+    assert_eq!(resp.status, 200, "{}", resp.body);
+    let opened: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
+    let session_id = opened["session_id"].as_str().unwrap();
+    let get_req = format!(
+        "GET /session/{session_id} HTTP/1.1\r\nHost: {addr}\r\n{BRIDGE_TOKEN_HEADER}: {token}\r\nConnection: close\r\n\r\n"
+    );
+    let get_resp = send_raw_http(addr, &get_req);
+    assert_eq!(get_resp.status, 200, "{}", get_resp.body);
+    let fetched: serde_json::Value = serde_json::from_str(&get_resp.body).unwrap();
+    assert_eq!(fetched["mathml"].as_str(), Some(mathml));
+}

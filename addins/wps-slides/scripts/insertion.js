@@ -11,8 +11,12 @@ function insertPictureEquation(waitData, slide, left, top) {
   var width = expectedWidth !== null ? expectedWidth : -1;
   var height = expectedHeight !== null ? expectedHeight : -1;
   var candidates = [];
-  if (waitData.emf_path) candidates.push(waitData.emf_path);
-  if (waitData.png_path) candidates.push(waitData.png_path);
+  if (waitData.emf_path && isAllowedBridgePreviewPath(waitData.emf_path)) {
+    candidates.push(waitData.emf_path);
+  }
+  if (waitData.png_path && isAllowedBridgePreviewPath(waitData.png_path)) {
+    candidates.push(waitData.png_path);
+  }
   var shape = null;
   var lastError = "";
   for (var i = 0; i < candidates.length && !shape; i++) {

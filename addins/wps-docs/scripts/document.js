@@ -295,8 +295,11 @@ function detectEnclosingLatexAtCursor(doc, selection, callback) {
         var rightLen = found.utf16_end - relPos;
         var rStart = Math.max(pStart, curPos - leftLen);
         var rEnd = Math.min(pEnd, curPos + rightLen);
+        var matchedExact = false;
         try {
-          if (doc.Range(rStart, rEnd).Text !== found.raw) {
+          if (doc.Range(rStart, rEnd).Text === found.raw) {
+            matchedExact = true;
+          } else {
             var resolved = findExactRangeInBounds(
               doc,
               Math.max(pStart, rStart - 8),
@@ -306,9 +309,15 @@ function detectEnclosingLatexAtCursor(doc, selection, callback) {
             if (resolved) {
               rStart = resolved.start;
               rEnd = resolved.end;
+              matchedExact = true;
             }
           }
         } catch (_) {}
+        if (!matchedExact) {
+          wpsLog("ToggleLatex: enclosing range text changed or shifted; aborting to avoid overwriting unrelated text.");
+          callback(null, null);
+          return;
+        }
         callback(null, {
           range: doc.Range(rStart, rEnd),
           start: rStart,

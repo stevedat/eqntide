@@ -15,6 +15,7 @@ pub(super) fn run_via_worker_subprocess(
     tx: &Sender<Event>,
     report: &mut Option<eqntide::diagnostics::BatchReportSession>,
 ) -> bool {
+    use std::io::BufReader;
     use std::process::{Command, Stdio};
     use std::sync::Mutex;
     use std::time::Duration;
@@ -81,6 +82,7 @@ pub(super) fn run_via_worker_subprocess(
         }
     });
 
+    let mut completed = std::collections::HashSet::with_capacity(items.len());
     let reader = BufReader::new(child_stdout);
     for line in reader.lines().map_while(Result::ok) {
         if let Ok(WorkerEvent::Item {
@@ -89,6 +91,7 @@ pub(super) fn run_via_worker_subprocess(
             diagnostics,
         }) = serde_json::from_str(&line)
         {
+            completed.insert(orig_idx);
             if let Some(item) = items
                 .iter()
                 .find(|(idx, _)| *idx == orig_idx)
@@ -105,6 +108,24 @@ pub(super) fn run_via_worker_subprocess(
         guard.take();
     }
     let _ = watcher.join();
-    let _ = child.wait();
+    let exit_status = child.wait();
+    let crashed = match exit_status {
+        Ok(status) => !status.success(),
+        Err(_) => true,
+    };
+    if crashed && !stop.load(Ordering::Relaxed) {
+        let reason = match exit_status {
+            Ok(status) => format!("Batch worker exited unexpectedly ({status})"),
+            Err(err) => format!("Batch worker failed: {err}"),
+        };
+        for (orig_idx, item) in items {
+            if completed.contains(orig_idx) {
+                continue;
+            }
+            let failure: Result<ConvertDocumentResponse, String> = Err(reason.clone());
+            record_batch_item_outcome(report, item, &failure, &[]);
+            let _ = tx.send(Event::Batch(*orig_idx, failure));
+        }
+    }
     true
 }

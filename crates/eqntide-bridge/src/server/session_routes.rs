@@ -215,11 +215,16 @@ fn handle_session_open(
         "POST /session/open received payload len={}",
         trimmed_data.len()
     );
+    let explicit_structured = matches!(
+        open_req.format.as_str(),
+        "mathml" | "flat_opc" | "omml" | "mathtype"
+    );
     let is_latex = open_req.format == "latex"
-        || trimmed_data.starts_with('$')
-        || trimmed_data.starts_with('\\')
-        || trimmed_data.contains("\\frac")
-        || trimmed_data.contains("\\sqrt");
+        || (!explicit_structured
+            && (trimmed_data.starts_with('$')
+                || trimmed_data.starts_with('\\')
+                || trimmed_data.contains("\\frac")
+                || trimmed_data.contains("\\sqrt")));
     let (mathml, latex) = if is_latex {
         let clean = trimmed_data.trim_matches('$').trim().to_string();
         let mathml = match parse_latex_to_mathml(trimmed_data) {

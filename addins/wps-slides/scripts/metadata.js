@@ -44,8 +44,14 @@ function readMeta(shape) {
   var alt = "";
   try { alt = String(shape.AlternativeText || ""); } catch (_) {}
   var markerAt = alt.indexOf(META_MARKER);
-  if (markerAt !== -1 && (!mathml || !latex || !mode || !isFinite(fontPt) || !isFinite(depthPt))) {
-    var parsed = parseJsonSafe(alt.slice(markerAt + META_MARKER.length));
+  var jsonCandidate = "";
+  if (markerAt !== -1) {
+    jsonCandidate = alt.slice(markerAt + META_MARKER.length);
+  } else if (alt.indexOf("EqnTide:") === 0 || alt.indexOf("EQNTIDE:") === 0) {
+    jsonCandidate = alt.slice(8);
+  }
+  if (jsonCandidate && (!mathml || !latex || !mode || !isFinite(fontPt) || !isFinite(depthPt))) {
+    var parsed = parseJsonSafe(jsonCandidate);
     if (parsed) {
       mathml = mathml || parsed.mathml || "";
       latex = latex || parsed.latex || "";
@@ -54,7 +60,15 @@ function readMeta(shape) {
       if (!isFinite(depthPt) && typeof parsed.depth_pt === "number") depthPt = parsed.depth_pt;
     }
   }
-  if (!mathml && !latex && alt.indexOf(EQUATION_ALT_TEXT) !== 0) return null;
+  if (
+    !mathml &&
+    !latex &&
+    alt.indexOf(EQUATION_ALT_TEXT) !== 0 &&
+    alt.indexOf("EqnTide:") !== 0 &&
+    alt.indexOf("EQNTIDE:") !== 0
+  ) {
+    return null;
+  }
   return {
     mode: mode === "omml" ? "omml" : "mathtype",
     mathml: mathml,
@@ -64,11 +78,17 @@ function readMeta(shape) {
   };
 }
 
+function isAllowedBridgePreviewPath(path) {
+  if (!path || typeof path !== "string") return false;
+  if (path.indexOf("..") !== -1) return false;
+  return /[\\/](?:previews|eqntide-previews-[^\\/]+)[\\/]eqntide_[^\\/]+\.(?:emf|png|pptx)$/i.test(path);
+}
+
 /** Best-effort removal of consumed bridge temp files (.emf/.png/.pptx). */
 function cleanupTempFiles(paths) {
   for (var i = 0; i < paths.length; i++) {
     var path = paths[i];
-    if (!path || typeof path !== "string") continue;
+    if (!isAllowedBridgePreviewPath(path)) continue;
     try {
       if (typeof wps !== "undefined" && wps && wps.FileSystem) {
         var fsys = wps.FileSystem;

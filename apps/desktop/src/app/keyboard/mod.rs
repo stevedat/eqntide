@@ -89,6 +89,7 @@ impl App {
                     }
                 }
                 egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => self.ime = text,
+                egui::Event::WindowFocused(false) => self.ime.clear(),
                 egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
                     self.ime.clear();
                     self.handle_canvas_text(&text);

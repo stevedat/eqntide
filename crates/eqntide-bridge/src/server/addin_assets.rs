@@ -67,11 +67,14 @@ fn addin_base_candidates(
     if let Some(parent) = executable_dir {
         base_candidates.push(parent.join(folder));
     }
+    #[cfg(any(debug_assertions, test))]
     base_candidates.push(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(source_folder),
     );
+    #[cfg(not(any(debug_assertions, test)))]
+    let _ = source_folder;
     base_candidates
 }
 

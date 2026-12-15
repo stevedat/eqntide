@@ -663,6 +663,11 @@ impl App {
         }
         self.sync_render(&ctx);
         self.draw_shell(ui);
+        if self.tab != 0
+            || !ctx.memory(|mem| mem.has_focus(Self::editor_focus_id(StartupFocus::Canvas)))
+        {
+            self.ime.clear();
+        }
         if self.tab != 1 {
             self.file_drag.take_paths(None, false);
         }

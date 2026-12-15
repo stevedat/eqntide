@@ -554,6 +554,22 @@ fn session_failure_does_not_clear_dirty_work() {
 }
 
 #[test]
+fn cancel_finish_session_succeeds_even_when_bridge_is_unreachable() {
+    let mut app = super::helpers::app();
+    app.session = Some("expired-session".into());
+    app.pending = Some(Intent::Close);
+    app.finish_session(false);
+    let event = app
+        .rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("cancel finish_session must resolve promptly");
+    assert!(
+        matches!(event, Event::Finished(Ok(()))),
+        "cancel must not trap close on bridge errors"
+    );
+}
+
+#[test]
 fn a_latex_draft_prevents_accidental_save() {
     let mut app = super::helpers::app();
     app.draft_dirty = true;

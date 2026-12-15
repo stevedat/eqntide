@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc};
 /// Returns the per-user log file path inside the EqnTide data directory, creating it if needed.
 pub(crate) fn log_file_path(filename: &str) -> Option<std::path::PathBuf> {
     let log_dir = eqntide::config::data_local_dir()?.join("logs");
-    let _ = std::fs::create_dir_all(&log_dir);
+    let _ = eqntide::config::ensure_private_dir(&log_dir);
     Some(log_dir.join(filename))
 }
 
@@ -27,17 +27,9 @@ fn desktop_viewport() -> eframe::egui::ViewportBuilder {
     viewport
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
+fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let (tx, rx) = mpsc::channel();
     let tx = EventSender::new(tx);
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.iter().any(|arg| arg == "--version") {
-        println!("eqntide-desktop {}", version::app_version());
-        return Ok(());
-    }
-    if args.iter().any(|arg| arg == "--batch-worker") {
-        return batch::run_worker_stdio();
-    }
     let Some(instance) = instance::acquire(&args, tx.clone())? else {
         return Ok(());
     };
@@ -155,6 +147,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Initialize panic reporting and run the desktop entry point.
 pub(super) fn run_main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Handle headless CLI sub-modes before installing GUI MessageDialog hooks so a
+    // worker panic/error exits immediately instead of hanging on a modal dialog.
+    if args.iter().any(|arg| arg == "--version") {
+        println!("eqntide-desktop {}", version::app_version());
+        return;
+    }
+    if args.iter().any(|arg| arg == "--batch-worker") {
+        if let Err(err) = batch::run_worker_stdio() {
+            eprintln!("EqnTide batch worker failed: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     std::panic::set_hook(Box::new(|info| {
         let msg = format!("EqnTide crashed unexpectedly:\n\n{info}");
         if let Some(path) = log_file_path("desktop_panic.log") {
@@ -167,7 +174,7 @@ pub(super) fn run_main() {
             .show();
     }));
 
-    if let Err(err) = run() {
+    if let Err(err) = run(args) {
         let msg = format!("Failed to start EqnTide desktop:\n\n{err}");
         if let Some(path) = log_file_path("desktop_error.log") {
             let _ = std::fs::write(&path, &msg);
