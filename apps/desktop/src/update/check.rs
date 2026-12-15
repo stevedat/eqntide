@@ -60,11 +60,13 @@ pub(super) fn check_latest_release(
     install_mode: InstallMode,
     is_windows: bool,
 ) -> Result<UpdateCheckOutcome, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let mut builder = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
-        .http_status_as_error(false)
-        .build()
-        .into();
+        .http_status_as_error(false);
+    if is_loopback_http_url(api_url) {
+        builder = builder.proxy(None);
+    }
+    let agent: ureq::Agent = builder.build().into();
     let user_agent = format!("eqntide-desktop/{current_version}");
     let mut response = agent
         .get(api_url)
@@ -161,6 +163,12 @@ pub(super) fn evaluate_release_payload(
         checksums_url,
         install_mode,
     }))
+}
+
+fn is_loopback_http_url(url: &str) -> bool {
+    url.starts_with("http://127.0.0.1:")
+        || url.starts_with("http://[::1]:")
+        || url.starts_with("http://localhost:")
 }
 
 fn is_prerelease_tag(raw: &str) -> bool {

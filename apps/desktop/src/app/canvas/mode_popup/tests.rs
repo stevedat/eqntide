@@ -478,7 +478,7 @@ fn mode_popup_timing_and_repaint_deadlines_are_bounded() {
     ] {
         let (_, opacity, delay) = state.presentation(now).unwrap();
         assert!((opacity - expected).abs() < 0.0001);
-        if now < FADE_IN || now >= HOLD_END {
+        if !(FADE_IN..HOLD_END).contains(&now) {
             assert!(delay.is_zero());
         } else {
             assert!((delay.as_secs_f64() - (HOLD_END - now)).abs() < 0.0001);

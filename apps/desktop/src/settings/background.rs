@@ -63,7 +63,7 @@ pub(crate) fn extract_background_accent(rgba: &[u8], width: u32, height: u32) ->
             let g = rgba[offset + 1];
             let b = rgba[offset + 2];
             let (hue, sat, lum) = theme::rgb_to_hsl(r, g, b);
-            if sat < 0.14 || lum < 0.08 || lum > 0.92 {
+            if sat < 0.14 || !(0.08..=0.92).contains(&lum) {
                 continue;
             }
             let lum_balance = 1.0 - (2.0 * lum - 1.0).abs() * 0.5;

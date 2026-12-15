@@ -298,9 +298,32 @@ fn resolve_unix_socket_path_with(
         }
     }
 
-    let fallback_dir = env.temp_root.join(format!("{base_name}.d"));
+    let (fallback_dir, fallback_sock) = unix_fallback_socket_path(env.temp_root, base_name);
     ensure_private_dir_with_owner(&fallback_dir, env.expected_uid)?;
-    Ok(fallback_dir.join("d.sock"))
+    Ok(fallback_sock)
+}
+
+#[cfg(unix)]
+fn unix_fallback_socket_path(temp_root: &Path, base_name: &str) -> (PathBuf, PathBuf) {
+    let full_dir = temp_root.join(format!("{base_name}.d"));
+    let full_sock = full_dir.join("d.sock");
+    if full_sock.as_os_str().as_encoded_bytes().len() <= MAX_UNIX_SOCKET_PATH_BYTES {
+        return (full_dir, full_sock);
+    }
+
+    let short_hash = base_name
+        .strip_prefix("eqntide-desktop-")
+        .unwrap_or(base_name);
+    let compact_name = format!("eq-{short_hash}");
+    let compact_dir = temp_root.join(&compact_name);
+    let compact_sock = compact_dir.join("s");
+    if compact_sock.as_os_str().as_encoded_bytes().len() <= MAX_UNIX_SOCKET_PATH_BYTES {
+        return (compact_dir, compact_sock);
+    }
+
+    let tmp_dir = Path::new("/tmp").join(compact_name);
+    let tmp_sock = tmp_dir.join("s");
+    (tmp_dir, tmp_sock)
 }
 
 #[cfg(unix)]

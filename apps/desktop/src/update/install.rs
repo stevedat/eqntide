@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 const LINUX_SYSTEM_LAUNCHER_PATH: &str = "/usr/bin/eqntide-desktop";
 
 /// Detects how the currently running `eqntide-desktop` binary was installed.
@@ -13,15 +13,18 @@ pub(crate) fn detect_install_mode() -> InstallMode {
     let Ok(exe_path) = std::env::current_exe() else {
         return InstallMode::ManualFallback;
     };
-    let has_pkexec = !cfg!(target_os = "windows") && command_exists("pkexec");
-    #[cfg(target_os = "windows")]
-    let system_launcher: Option<&Path> = None;
-    #[cfg(not(target_os = "windows"))]
+    let is_windows = cfg!(target_os = "windows");
+    let is_linux = cfg!(target_os = "linux");
+    let has_pkexec = is_linux && command_exists("pkexec");
+    #[cfg(target_os = "linux")]
     let system_launcher = Some(Path::new(LINUX_SYSTEM_LAUNCHER_PATH));
+    #[cfg(not(target_os = "linux"))]
+    let system_launcher: Option<&Path> = None;
 
     detect_install_mode_with(
         &exe_path,
-        cfg!(target_os = "windows"),
+        is_windows,
+        is_linux,
         has_pkexec,
         system_launcher,
         |prog, args| Command::new(prog).args(args).output(),
@@ -59,6 +62,7 @@ pub(super) fn install_verified_update(
 fn detect_install_mode_with<F>(
     raw_exe_path: &Path,
     is_windows: bool,
+    is_linux: bool,
     has_pkexec: bool,
     system_launcher: Option<&Path>,
     mut run_query: F,
@@ -82,6 +86,10 @@ where
                 install_dir: strip_windows_verbatim_prefix(install_dir),
             };
         }
+        return InstallMode::ManualFallback;
+    }
+
+    if !is_linux {
         return InstallMode::ManualFallback;
     }
 
@@ -428,11 +436,15 @@ mod tests {
         let dev_exe = repo_root.join("target/debug/eqntide-desktop");
         std::fs::write(&dev_exe, b"bin").unwrap();
         assert_eq!(
-            detect_install_mode_with(&dev_exe, false, true, None, |_, _| Ok(fake_output(1, ""))),
+            detect_install_mode_with(&dev_exe, false, true, true, None, |_, _| Ok(fake_output(
+                1, ""
+            ))),
             InstallMode::ManualFallback
         );
         assert_eq!(
-            detect_install_mode_with(&dev_exe, true, false, None, |_, _| Ok(fake_output(1, ""))),
+            detect_install_mode_with(&dev_exe, true, false, false, None, |_, _| Ok(fake_output(
+                1, ""
+            ))),
             InstallMode::ManualFallback
         );
 
@@ -441,7 +453,9 @@ mod tests {
         let win_exe = win_dir.join("eqntide-desktop.exe");
         std::fs::write(&win_exe, b"exe").unwrap();
         assert_eq!(
-            detect_install_mode_with(&win_exe, true, false, None, |_, _| Ok(fake_output(1, ""))),
+            detect_install_mode_with(&win_exe, true, false, false, None, |_, _| Ok(fake_output(
+                1, ""
+            ))),
             InstallMode::WindowsNsis {
                 install_dir: strip_windows_verbatim_prefix(
                     &std::fs::canonicalize(&win_dir).unwrap()
@@ -454,7 +468,7 @@ mod tests {
         let launcher = dir.path().join("usr_bin_eqntide-desktop");
         std::fs::write(&launcher, b"launcher").unwrap();
         assert_eq!(
-            detect_install_mode_with(&sys_exe, false, true, Some(&launcher), |prog, _| {
+            detect_install_mode_with(&sys_exe, false, true, true, Some(&launcher), |prog, _| {
                 if prog == "dpkg" {
                     Ok(fake_output(
                         0,
@@ -469,7 +483,7 @@ mod tests {
             }
         );
         assert_eq!(
-            detect_install_mode_with(&sys_exe, false, true, Some(&launcher), |prog, _| {
+            detect_install_mode_with(&sys_exe, false, true, true, Some(&launcher), |prog, _| {
                 if prog == "rpm" {
                     Ok(fake_output(0, "eqntide\n"))
                 } else {
@@ -479,7 +493,7 @@ mod tests {
             InstallMode::LinuxRpm { exe_path: launcher }
         );
         assert_eq!(
-            detect_install_mode_with(&sys_exe, false, false, None, |_, _| Ok(fake_output(
+            detect_install_mode_with(&sys_exe, false, true, false, None, |_, _| Ok(fake_output(
                 0, "eqntide"
             ))),
             InstallMode::ManualFallback
@@ -496,14 +510,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            detect_install_mode_with(&portable_exe, false, false, None, |_, _| Ok(fake_output(
-                1, ""
-            ))),
+            detect_install_mode_with(&portable_exe, false, true, false, None, |_, _| Ok(
+                fake_output(1, "")
+            )),
             InstallMode::LinuxPortableTarGz {
                 install_dir: strip_windows_verbatim_prefix(
                     &std::fs::canonicalize(&portable_dir).unwrap()
                 )
             }
+        );
+        // Non-Linux Unix platforms (e.g. macOS) must never resolve to LinuxPortableTarGz.
+        assert_eq!(
+            detect_install_mode_with(&portable_exe, false, false, false, None, |_, _| Ok(
+                fake_output(1, "")
+            )),
+            InstallMode::ManualFallback
         );
     }
 
