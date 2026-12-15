@@ -11,12 +11,12 @@ const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 const ADDIN = path.join(__dirname, '../../addins/wps-slides');
 const MATHTYPE_READY = {
   status: 'ready', session_id: 's1', target_mode: 'mathtype', mathml: '<math><mi>x</mi></math>', latex: 'x',
-  emf_path: '/tmp/eqntide_snippet_a.emf', png_path: '/tmp/eqntide_snippet_a.png',
+  emf_path: '/tmp/eqntide-previews-1000/eqntide_snippet_a.emf', png_path: '/tmp/eqntide-previews-1000/eqntide_snippet_a.png',
   width_pt: 30, height_pt: 18, depth_pt: 4, font_pt: 18
 };
 const OMML_READY = {
   status: 'ready', session_id: 's1', target_mode: 'omml', mathml: '<math><mi>y</mi></math>', latex: 'y',
-  omml: '<m:oMath/>', pptx_path: '/tmp/eqntide_snippet_a.pptx', font_pt: 18
+  omml: '<m:oMath/>', pptx_path: '/tmp/eqntide-previews-1000/eqntide_snippet_a.pptx', font_pt: 18
 };
 
 // ---------------------------------------------------------------------------
@@ -305,10 +305,10 @@ function makeEnv(options = {}) {
     const common = { status: 'ok', result: '', mathml: '<math><mi>' + latex + '</mi></math>', latex };
     if (body.to === 'picture') {
       return { status: 200, json: Object.assign(common, {
-        emf_path: '/tmp/eqntide_snippet_' + latex + '.emf', png_path: '/tmp/eqntide_snippet_' + latex + '.png',
+        emf_path: '/tmp/eqntide-previews-1000/eqntide_snippet_' + latex + '.emf', png_path: '/tmp/eqntide-previews-1000/eqntide_snippet_' + latex + '.png',
         width_pt: 40, height_pt: 20, depth_pt: 5 }) };
     }
-    return { status: 200, json: Object.assign(common, { pptx_path: '/tmp/eqntide_snippet_' + latex + '.pptx' }) };
+    return { status: 200, json: Object.assign(common, { pptx_path: '/tmp/eqntide-previews-1000/eqntide_snippet_' + latex + '.pptx' }) };
   };
   return env;
 }
