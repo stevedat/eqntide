@@ -41,7 +41,7 @@ impl Layout {
             .and_then(|base| base.text.trim().chars().next());
         let constants = self.font_set.constants();
         let lim_ctx = ctx.for_limits();
-        let lim_em = em * lim_ctx.scale(constants);
+        let lim_em = em * ctx.rel_scale(lim_ctx, constants);
         let (under_node, over_node) = match node.tag.as_str() {
             "munder" => (node.children.get(1), None),
             "mover" => (None, node.children.get(1)),

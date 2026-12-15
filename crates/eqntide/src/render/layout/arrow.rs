@@ -161,7 +161,7 @@ impl Layout {
     ) -> Result<LBox> {
         let constants = self.font_set.constants();
         let lim_ctx = ctx.for_limits();
-        let lim_em = em * lim_ctx.scale(constants);
+        let lim_em = em * ctx.rel_scale(lim_ctx, constants);
         let over = match top {
             Some(over_node) => Some(self.node(over_node, lim_em, lim_ctx)?),
             None => None,

@@ -150,3 +150,23 @@ fn serializer_bounds_constructed_trees_and_keeps_shallow_siblings() {
         assert!(output.ends_with("<sibling/></root>"));
     }
 }
+
+#[test]
+fn serializer_strips_illegal_xml_1_0_control_characters() {
+    let mut root = Element::new(None, None, "root");
+    root.set_attr(None, None, "attr", "a\u{0000}b\u{000B}c\t\n\rd\u{FFFE}");
+    root.children.push(Node::Text(
+        "x\u{0001}\u{0008}\u{000C}\u{001F}y\t\nz\u{FFFF}".into(),
+    ));
+    root.children
+        .push(Node::Comment("c\u{0000}\u{0007}d".into()));
+    root.children.push(Node::Pi("pi p\u{000B}q".into()));
+
+    let xml_str = to_string(&root);
+    let parsed = parse(xml_str.as_bytes()).expect("serialized XML must be well-formed XML 1.0");
+    assert_eq!(parsed.attr(None, "attr"), Some("abc\t\n\rd"));
+    assert_eq!(parsed.text(), "xy\t\nz");
+    assert!(!xml_str.contains('\u{0000}'));
+    assert!(!xml_str.contains('\u{000B}'));
+    assert!(!xml_str.contains('\u{FFFE}'));
+}

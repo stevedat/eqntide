@@ -197,8 +197,8 @@ pub fn make_reset_run() -> Element {
 ///    paragraph-wide baseline leakage to newly typed text or new lines.
 /// 2. Removes any negative `<w:position>` from plain text runs (`<w:r>` without math/drawing/shape/pict)
 ///    that may have leaked from previously adjacent equations.
-/// 3. Cleans up any stray zero-width non-joiner (`\u{200c}`) reset characters from text runs.
-/// 4. Removes empty runs that only contained `\u{200c}` so no ghost runs remain.
+/// 3. Removes legacy synthetic zero-width reset runs (`<w:r>` with `<w:position w:val="0"/>`
+///    containing only U+200C ZWNJ) without disturbing legitimate ZWNJ characters in prose.
 pub fn sanitize_document_baselines(el: &mut Element) {
     sanitize_document_baselines_at(el, 0);
 }
@@ -238,24 +238,7 @@ fn sanitize_document_baselines_at(el: &mut Element, depth: usize) {
             )
         });
 
-        // 1. Clean up stray U+200C (ZWNJ) from text runs
-        if has_text {
-            for child in &mut el.children {
-                if let Node::Element(text_elem) = child {
-                    if text_elem.is(NS_W, "t") || text_elem.local == "t" {
-                        for text_child in &mut text_elem.children {
-                            if let Node::Text(text) = text_child {
-                                if text.contains('\u{200c}') {
-                                    *text = text.replace('\u{200c}', "");
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Remove negative leaked positions from non-math text runs
+        // Remove negative leaked positions from non-math text runs.
         if has_text && !has_math_or_shape {
             for child in &mut el.children {
                 if let Node::Element(rpr) = child {
@@ -290,46 +273,62 @@ fn sanitize_document_baselines_at(el: &mut Element, depth: usize) {
         }
     }
 
-    // Clean up any empty runs that only contained U+200C
+    // Remove legacy synthetic reset runs (`w:position="0"` + ZWNJ-only text) while
+    // leaving ordinary prose runs (including legitimate ZWNJ orthography) untouched.
     if el.is(NS_W, "p") || el.local == "p" {
-        el.children.retain(|child| {
-            if let Node::Element(run) = child {
-                if run.is(NS_W, "r") || run.local == "r" {
-                    let has_other_content = run.children.iter().any(|item| match item {
-                        Node::Element(elem) => elem.local != "rPr" && elem.local != "t",
-                        _ => true,
-                    });
-                    if has_other_content {
-                        return true;
-                    }
-                    let total_text_len: usize = run
-                        .children
-                        .iter()
-                        .filter_map(|item| match item {
-                            Node::Element(elem) if elem.local == "t" => Some(
-                                elem.children
-                                    .iter()
-                                    .map(|node| match node {
-                                        Node::Text(text) => text.len(),
-                                        _ => 0,
-                                    })
-                                    .sum::<usize>(),
-                            ),
-                            _ => None,
-                        })
-                        .sum();
-                    let has_t_element = run
-                        .children
-                        .iter()
-                        .any(|item| matches!(item, Node::Element(elem) if elem.local == "t"));
-                    if has_t_element && total_text_len == 0 {
-                        return false;
+        el.children
+            .retain(|child| !matches!(child, Node::Element(run) if is_legacy_zwnj_reset_run(run)));
+    }
+}
+
+fn is_legacy_zwnj_reset_run(run: &Element) -> bool {
+    if !(run.is(NS_W, "r") || run.local == "r") {
+        return false;
+    }
+    let has_other_content = run.children.iter().any(|item| match item {
+        Node::Element(elem) => elem.local != "rPr" && elem.local != "t",
+        _ => true,
+    });
+    if has_other_content {
+        return false;
+    }
+    let has_zero_position = run.children.iter().any(|item| match item {
+        Node::Element(rpr) if rpr.is(NS_W, "rPr") || rpr.local == "rPr" => {
+            rpr.children.iter().any(|prop| match prop {
+                Node::Element(pos) if pos.is(NS_W, "position") || pos.local == "position" => {
+                    pos.attr(Some(NS_W), "val")
+                        .or_else(|| pos.attr(None, "val"))
+                        == Some("0")
+                }
+                _ => false,
+            })
+        }
+        _ => false,
+    });
+    if !has_zero_position {
+        return false;
+    }
+    let mut saw_zwnj = false;
+    for item in &run.children {
+        if let Node::Element(text_elem) = item {
+            if text_elem.is(NS_W, "t") || text_elem.local == "t" {
+                for node in &text_elem.children {
+                    match node {
+                        Node::Text(text) => {
+                            if text.chars().any(|ch| ch != '\u{200c}') {
+                                return false;
+                            }
+                            if !text.is_empty() {
+                                saw_zwnj = true;
+                            }
+                        }
+                        _ => return false,
                     }
                 }
             }
-            true
-        });
+        }
     }
+    saw_zwnj
 }
 
 fn shapetype(shape_type_id: &str) -> Element {

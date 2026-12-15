@@ -741,4 +741,101 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn nested_limits_and_arrows_clamp_at_scriptscript_without_underflow_or_nan() {
+        // 12 nested <munder> layers previously shrank exponentially (0.70 * 0.55^11 -> ~0.001)
+        // and deeper chains underflowed em to 0.0 causing NaN coordinates.
+        let mut nested = MathNode::leaf("mi", "x");
+        for _ in 0..24 {
+            nested = MathNode::with_children("munder", vec![MathNode::leaf("mo", "∑"), nested]);
+        }
+        let math = MathNode::with_children("math", vec![nested]);
+        let (layout_box, base_em) = layout_math(&math, 12.0).unwrap();
+        assert!(layout_box.w.is_finite() && layout_box.w > 0.0);
+        let min_glyph_em = layout_box
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Glyph { em, .. } => Some(*em),
+                _ => None,
+            })
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            min_glyph_em >= base_em * 0.50,
+            "nested limit em ({min_glyph_em}) must stay clamped near ScriptScript scale (base {base_em})"
+        );
+
+        // Nested labeled arrows and integrals with stacked limits also clamp at ScriptScript.
+        let arrow_math = MathNode::parse(
+            "<math><mover><mo>→</mo><mover><mo>→</mo><mi>k</mi></mover></mover></math>",
+        )
+        .unwrap();
+        let (arrow_box, arrow_em) = layout_math(&arrow_math, 12.0).unwrap();
+        let min_arrow_em = arrow_box
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Glyph { ch: 'k', em, .. } => Some(*em),
+                _ => None,
+            })
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            min_arrow_em >= arrow_em * 0.50,
+            "nested arrow label em ({min_arrow_em}) must clamp at ScriptScript"
+        );
+    }
+
+    #[test]
+    fn bold_vector_matrix_glyphs_keep_bold_weight_in_scripts() {
+        let font_set = fonts();
+        let bold_base = font_set.advance_styled(Face::VectorMatrix, 'a', 16.0, 0);
+        let regular_script = font_set.advance_styled(Face::Text, 'a', 16.0, 1);
+        let bold_script = font_set.advance_styled(Face::VectorMatrix, 'a', 16.0, 1);
+        // At ssty=1, VectorMatrix must stay on STIXTwoText-Bold (matching ssty=0 advance)
+        // rather than falling back to STIXTwoMath-Regular's regular-weight ssty alternate.
+        assert!(
+            (bold_script - bold_base).abs() < 0.01,
+            "bold ssty=1 advance ({bold_script}) should match bold ssty=0 ({bold_base}), not regular ssty=1 ({regular_script})"
+        );
+    }
+
+    #[test]
+    fn direct_mtext_does_not_duplicate_hits_and_bounded_alpha_respects_max_side_px() {
+        let mtext = MathNode::leaf("mtext", "e\u{0302}\u{0301}a");
+        let math = MathNode::with_children("math", vec![mtext]);
+        let (layout_box, _) = layout_math(&math, 14.0).unwrap();
+        let text_key = &math.children[0] as *const _ as usize;
+        let hit_count = layout_box
+            .hits
+            .iter()
+            .filter(|hit| hit.key == text_key)
+            .count();
+        assert_eq!(hit_count, 1, "direct <mtext> must emit exactly one RawHit");
+
+        let (_, preview) =
+            crate::render::render_interactive_alpha_scaled(&math, 14.0, 1.0).unwrap();
+        let region = preview
+            .regions
+            .iter()
+            .find(|region| region.path == vec![0])
+            .unwrap();
+        assert_eq!(
+            region.carets.len(),
+            math.children[0].text.chars().count() + 1,
+            "combining-mark caret stops must not be collapsed by duplicate RawHit"
+        );
+
+        // Very wide formula with small max_side_px where max_fit < 0.01 must stay <= max_side_px.
+        let wide_children: Vec<MathNode> = (0..180).map(|_| MathNode::leaf("mi", "m")).collect();
+        let wide = MathNode::with_children("math", wide_children);
+        let (mask, _) =
+            crate::render::render_interactive_alpha_bounded(&wide, 24.0, 1.0, 64).unwrap();
+        assert!(
+            mask.width <= 64 && mask.height <= 64,
+            "bounded mask {}x{} exceeded max_side_px=64",
+            mask.width,
+            mask.height
+        );
+    }
 }

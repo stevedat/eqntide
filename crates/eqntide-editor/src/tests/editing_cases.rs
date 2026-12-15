@@ -2255,4 +2255,173 @@ mod regression_tests {
             assert_eq!(editor.math().children[0].tag, "mo", "{source}");
         }
     }
+
+    #[test]
+    fn mroot_and_mmultiscripts_visual_selection_preserves_structure() {
+        // 1. `<mroot>`: visual order is `[degree (1), radicand (0)]`.
+        let mut root_editor = Editor::new(
+            &MathNode::parse("<math><mroot><mi>x</mi><mn>3</mn></mroot></math>").unwrap(),
+        );
+        let mroot_id = root_editor.root().children[0].id;
+        let radicand_id = root_editor.root().children[0].children[0].id;
+        let degree_id = root_editor.root().children[0].children[1].id;
+
+        // Adjacent boundary `3|` -> `|x` crosses zero characters and must return None.
+        root_editor.set_caret(
+            Caret {
+                node: degree_id,
+                offset: 1,
+            },
+            false,
+        );
+        root_editor.set_caret(
+            Caret {
+                node: radicand_id,
+                offset: 0,
+            },
+            true,
+        );
+        assert_eq!(root_editor.selection_span(), None);
+
+        // `|3` -> `|x` crosses only the degree (`children[1]`).
+        root_editor.set_caret(
+            Caret {
+                node: degree_id,
+                offset: 0,
+            },
+            false,
+        );
+        root_editor.set_caret(
+            Caret {
+                node: radicand_id,
+                offset: 0,
+            },
+            true,
+        );
+        assert_eq!(root_editor.selection_span(), Some((mroot_id, 1, 2)));
+        assert_eq!(root_editor.selected_ids(), vec![degree_id]);
+
+        // `3|` -> `x|` crosses only the radicand (`children[0]`).
+        root_editor.set_caret(
+            Caret {
+                node: degree_id,
+                offset: 1,
+            },
+            false,
+        );
+        root_editor.set_caret(
+            Caret {
+                node: radicand_id,
+                offset: 1,
+            },
+            true,
+        );
+        assert_eq!(root_editor.selection_span(), Some((mroot_id, 0, 1)));
+        assert_eq!(root_editor.selected_ids(), vec![radicand_id]);
+
+        // 2. `<mmultiscripts>`: crossing prescript -> base must never corrupt `<mprescripts/>` or `<none/>`.
+        let mut tensor = Editor::new(
+            &MathNode::parse(
+                "<math><mmultiscripts><mi>X</mi><none/><mi>a</mi><mprescripts/><mi>d</mi><mi>c</mi></mmultiscripts></math>",
+            )
+            .unwrap(),
+        );
+        let base_id = tensor.root().children[0].children[0].id;
+        let pre_sup_id = tensor.root().children[0].children[5].id;
+
+        // `c|` -> `|X` is a zero-width visual boundary transition.
+        tensor.set_caret(
+            Caret {
+                node: pre_sup_id,
+                offset: 1,
+            },
+            false,
+        );
+        tensor.set_caret(
+            Caret {
+                node: base_id,
+                offset: 0,
+            },
+            true,
+        );
+        assert_eq!(tensor.selection_span(), None);
+
+        // `|c` -> `X|` selects across slots, and deleting it must keep `<mprescripts/>` and `<none/>`.
+        tensor.set_caret(
+            Caret {
+                node: pre_sup_id,
+                offset: 0,
+            },
+            false,
+        );
+        tensor.set_caret(
+            Caret {
+                node: base_id,
+                offset: 1,
+            },
+            true,
+        );
+        let selected_tags: Vec<String> = tensor
+            .selected_ids()
+            .into_iter()
+            .filter_map(|node_id| tensor.node(node_id).map(|node| node.tag.clone()))
+            .collect();
+        assert!(!selected_tags
+            .iter()
+            .any(|tag| tag == "mprescripts" || tag == "none"));
+        tensor.delete(true);
+        let mm = &tensor.math().children[0];
+        assert_eq!(mm.tag, "mmultiscripts");
+        assert_eq!(mm.children[1].tag, "none");
+        assert_eq!(mm.children[3].tag, "mprescripts");
+    }
+
+    #[test]
+    fn mtext_deletion_removes_whole_grapheme_clusters() {
+        // Decomposed Vietnamese `e + combining circumflex + combining acute` followed by `x`.
+        let mut editor = Editor::new(
+            &MathNode::parse("<math><mtext>e\u{0302}\u{0301}x</mtext></math>").unwrap(),
+        );
+        let text_id = editor.root().children[0].id;
+        editor.set_caret(
+            Caret {
+                node: text_id,
+                offset: 0,
+            },
+            false,
+        );
+        editor.delete(false);
+        assert_eq!(editor.math().children[0].text, "x");
+
+        // Multi-codepoint flag emoji + ASCII letter deleted from the end with Backspace.
+        let mut emoji_editor =
+            Editor::new(&MathNode::parse("<math><mtext>a🇻🇳</mtext></math>").unwrap());
+        let emoji_id = emoji_editor.root().children[0].id;
+        let char_len = emoji_editor.node(emoji_id).unwrap().text.chars().count();
+        emoji_editor.set_caret(
+            Caret {
+                node: emoji_id,
+                offset: char_len,
+            },
+            false,
+        );
+        emoji_editor.delete(true);
+        assert_eq!(emoji_editor.math().children[0].text, "a");
+
+        // Adjacent deletion from outside a single-grapheme multi-scalar `<mtext>` removes the whole node.
+        let mut adj = Editor::new(
+            &MathNode::parse("<math><mi>y</mi><mtext>e\u{0302}\u{0301}</mtext></math>").unwrap(),
+        );
+        let y_id = adj.root().children[0].id;
+        adj.set_caret(
+            Caret {
+                node: y_id,
+                offset: 1,
+            },
+            false,
+        );
+        adj.delete(false);
+        assert_eq!(adj.math().children.len(), 1);
+        assert_eq!(adj.math().children[0].text, "y");
+    }
 }

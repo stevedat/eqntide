@@ -191,6 +191,39 @@ impl Editor {
             .take_while(|(left, right)| left == right)
             .count();
         let parent = self.root().at(&anchor_path[..common_depth]);
+        if let Some(visual_order) = visual_slot_order(parent) {
+            let endpoint_span = |caret: Caret, path: &[usize]| -> (usize, usize) {
+                let Some(&child_idx) = path.get(common_depth) else {
+                    let clamped = caret.offset.min(visual_order.len());
+                    return (clamped, clamped);
+                };
+                let Some(vis_idx) = visual_order.iter().position(|&raw| raw == child_idx) else {
+                    return (visual_order.len(), visual_order.len());
+                };
+                let Some(child) = parent.children.get(child_idx) else {
+                    return (visual_order.len(), visual_order.len());
+                };
+                let tail = &path[common_depth + 1..];
+                if is_at_leading_edge(child, tail, caret.offset) {
+                    (vis_idx, vis_idx)
+                } else if is_at_trailing_edge(child, tail, caret.offset) {
+                    (vis_idx + 1, vis_idx + 1)
+                } else {
+                    (vis_idx, vis_idx + 1)
+                }
+            };
+            let (anchor_lo, anchor_hi) = endpoint_span(anchor, &anchor_path);
+            let (head_lo, head_hi) = endpoint_span(head, &head_path);
+            let vis_start = anchor_lo.min(head_lo).min(visual_order.len());
+            let vis_end = anchor_hi.max(head_hi).min(visual_order.len());
+            if vis_start >= vis_end {
+                return None;
+            }
+            let selected_raw = &visual_order[vis_start..vis_end];
+            let min_raw = *selected_raw.iter().min()?;
+            let max_raw = *selected_raw.iter().max()?;
+            return Some((parent.id, min_raw, max_raw + 1));
+        }
         let endpoint_span = |caret: Caret, path: &[usize]| -> (usize, usize) {
             let Some(&child_idx) = path.get(common_depth) else {
                 return (caret.offset, caret.offset);
@@ -241,6 +274,10 @@ impl Editor {
                 "mrow",
                 node.children[start..end]
                     .iter()
+                    .filter(|child| {
+                        !(node.tag == "mmultiscripts"
+                            && matches!(child.tag.as_str(), "mprescripts" | "none"))
+                    })
                     .map(Node::to_math_node)
                     .collect(),
             ))
@@ -265,6 +302,10 @@ impl Editor {
             }
             node.children[start..end]
                 .iter()
+                .filter(|child| {
+                    !(node.tag == "mmultiscripts"
+                        && matches!(child.tag.as_str(), "mprescripts" | "none"))
+                })
                 .map(|child| child.id)
                 .collect()
         }
@@ -483,13 +524,29 @@ impl Editor {
             let end = end.min(node.children.len());
             // Fixed arity structures retain their slots when a child is cleared.
             if start < end {
+                let mut first_cleared = None;
                 for child in &mut node.children[start..end] {
+                    if node.tag == "mmultiscripts"
+                        && matches!(child.tag.as_str(), "mprescripts" | "none")
+                    {
+                        continue;
+                    }
                     clear_as_tag(child, "mrow");
+                    if first_cleared.is_none() {
+                        first_cleared = Some(child.id);
+                    }
                 }
-                self.state.caret = Caret {
-                    node: node.children[start].id,
-                    offset: 0,
-                };
+                if let Some(target_id) = first_cleared {
+                    self.state.caret = Caret {
+                        node: target_id,
+                        offset: 0,
+                    };
+                } else {
+                    self.state.caret = Caret {
+                        node: id,
+                        offset: start,
+                    };
+                }
             } else {
                 self.state.caret = Caret {
                     node: id,
@@ -778,6 +835,51 @@ fn is_at_trailing_edge(node: &Node, path_tail: &[usize], offset: usize) -> bool 
         offset == node.children.len()
     } else {
         false
+    }
+}
+
+/// Returns the visual left-to-right order of editable child indices for structures
+/// whose MathML child storage order differs from visual traversal order.
+fn visual_slot_order(parent: &Node) -> Option<Vec<usize>> {
+    match parent.tag.as_str() {
+        "mroot" => {
+            let mut order = Vec::with_capacity(parent.children.len());
+            if parent.children.len() > 1 {
+                order.push(1);
+            }
+            if !parent.children.is_empty() {
+                order.push(0);
+            }
+            order.extend(2..parent.children.len());
+            Some(order)
+        }
+        "mmultiscripts" => {
+            if parent.children.is_empty() {
+                return Some(Vec::new());
+            }
+            let scripts = &parent.children[1..];
+            let split = scripts.iter().position(|child| child.tag == "mprescripts");
+            let (post_end, pre_start) = match split {
+                Some(mp_offset) => (1 + mp_offset, 1 + mp_offset + 1),
+                None => (parent.children.len(), parent.children.len()),
+            };
+            let mut order = Vec::with_capacity(parent.children.len());
+            for idx in pre_start..parent.children.len() {
+                if !matches!(parent.children[idx].tag.as_str(), "none" | "mprescripts") {
+                    order.push(idx);
+                }
+            }
+            if !matches!(parent.children[0].tag.as_str(), "none" | "mprescripts") {
+                order.push(0);
+            }
+            for idx in 1..post_end {
+                if !matches!(parent.children[idx].tag.as_str(), "none" | "mprescripts") {
+                    order.push(idx);
+                }
+            }
+            Some(order)
+        }
+        _ => None,
     }
 }
 

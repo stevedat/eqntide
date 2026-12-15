@@ -158,32 +158,51 @@ fn scrub_unix_user_homes(text: &str, prefix: &str) -> String {
     out
 }
 
+fn match_windows_users_prefix(bytes: &[u8], start: usize) -> Option<usize> {
+    if start + 2 >= bytes.len() || !bytes[start].is_ascii_alphabetic() || bytes[start + 1] != b':' {
+        return None;
+    }
+    let sep1_len = match_path_sep(bytes, start + 2)?;
+    let users_pos = start + 2 + sep1_len;
+    if users_pos + 5 >= bytes.len()
+        || !bytes[users_pos..users_pos + 5].eq_ignore_ascii_case(b"users")
+    {
+        return None;
+    }
+    let sep2_len = match_path_sep(bytes, users_pos + 5)?;
+    Some(users_pos + 5 + sep2_len - start)
+}
+
+fn match_path_sep(bytes: &[u8], pos: usize) -> Option<usize> {
+    match bytes.get(pos).copied() {
+        Some(b'/') => Some(1),
+        Some(b'\\') if bytes.get(pos + 1).copied() == Some(b'\\') => Some(2),
+        Some(b'\\') => Some(1),
+        _ => None,
+    }
+}
+
 fn scrub_windows_user_homes(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut idx = 0usize;
     while idx < bytes.len() {
-        if idx + 9 <= bytes.len()
-            && text.is_char_boundary(idx)
-            && bytes[idx].is_ascii_alphabetic()
-            && bytes[idx + 1] == b':'
-            && (bytes[idx + 2] == b'\\' || bytes[idx + 2] == b'/')
-            && bytes[idx + 3..idx + 8].eq_ignore_ascii_case(b"users")
-            && (bytes[idx + 8] == b'\\' || bytes[idx + 8] == b'/')
-        {
-            let after_users = &text[idx + 9..];
-            let seg_len = after_users
-                .find(|ch: char| {
-                    ch == '/'
-                        || ch == '\\'
-                        || ch.is_whitespace()
-                        || matches!(ch, '"' | '\'' | ')' | ']' | '}' | '>' | ',' | ';')
-                })
-                .unwrap_or(after_users.len());
-            if seg_len > 0 {
-                out.push_str(HOME_PLACEHOLDER);
-                idx += 9 + seg_len;
-                continue;
+        if text.is_char_boundary(idx) {
+            if let Some(prefix_len) = match_windows_users_prefix(bytes, idx) {
+                let after_users = &text[idx + prefix_len..];
+                let seg_len = after_users
+                    .find(|ch: char| {
+                        ch == '/'
+                            || ch == '\\'
+                            || ch.is_whitespace()
+                            || matches!(ch, '"' | '\'' | ')' | ']' | '}' | '>' | ',' | ';')
+                    })
+                    .unwrap_or(after_users.len());
+                if seg_len > 0 {
+                    out.push_str(HOME_PLACEHOLDER);
+                    idx += prefix_len + seg_len;
+                    continue;
+                }
             }
         }
         let ch = text[idx..].chars().next().unwrap_or('\0');
@@ -205,12 +224,22 @@ fn scrub_header_token(text: &str, header_lower: &str) -> String {
         let after_name = start + header_lower.len();
         out.push_str(&text[cursor..after_name]);
         let remainder = &text[after_name..];
-        let trimmed_start = remainder.trim_start_matches([':', '=', ' ', '\t']);
-        let sep_len = remainder.len() - trimmed_start.len();
-        if sep_len == 0 || !remainder.starts_with([':', '=']) {
+        let after_key_quote = remainder
+            .strip_prefix('"')
+            .or_else(|| remainder.strip_prefix('\''))
+            .unwrap_or(remainder);
+        let after_key_ws = after_key_quote.trim_start_matches([' ', '\t']);
+        if !after_key_ws.starts_with([':', '=']) {
             cursor = after_name;
             continue;
         }
+        let after_sep = &after_key_ws[1..];
+        let after_sep_ws = after_sep.trim_start_matches([' ', '\t']);
+        let trimmed_start = after_sep_ws
+            .strip_prefix('"')
+            .or_else(|| after_sep_ws.strip_prefix('\''))
+            .unwrap_or(after_sep_ws);
+        let sep_len = remainder.len() - trimmed_start.len();
         out.push_str(&remainder[..sep_len]);
         let mut val_len = trimmed_start
             .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';'))

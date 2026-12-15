@@ -204,8 +204,24 @@ impl XmlSerializer {
     }
 }
 
+/// Return whether `ch` is a valid XML 1.0 `Char` (section 2.2).
+fn is_valid_xml_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{0009}'
+            | '\u{000A}'
+            | '\u{000D}'
+            | '\u{0020}'..='\u{D7FF}'
+            | '\u{E000}'..='\u{FFFD}'
+            | '\u{10000}'..='\u{10FFFF}'
+    )
+}
+
 fn escape_text(source: &str, out: &mut String) {
     for ch in source.chars() {
+        if !is_valid_xml_char(ch) {
+            continue;
+        }
         match ch {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -218,6 +234,9 @@ fn escape_text(source: &str, out: &mut String) {
 
 fn escape_attr(source: &str, out: &mut String) {
     for ch in source.chars() {
+        if !is_valid_xml_char(ch) {
+            continue;
+        }
         match ch {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -234,6 +253,9 @@ fn escape_attr(source: &str, out: &mut String) {
 fn write_sanitized_comment(comment: &str, out: &mut String) {
     let mut prev_dash = false;
     for ch in comment.chars() {
+        if !is_valid_xml_char(ch) {
+            continue;
+        }
         if ch == '-' && prev_dash {
             out.push(' ');
         }
@@ -248,6 +270,9 @@ fn write_sanitized_comment(comment: &str, out: &mut String) {
 fn write_sanitized_pi(pi: &str, out: &mut String) {
     let mut prev_question = false;
     for ch in pi.chars() {
+        if !is_valid_xml_char(ch) {
+            continue;
+        }
         if ch == '>' && prev_question {
             out.push(' ');
         }

@@ -5,6 +5,7 @@
 //! (or removes an empty multi-row table row), and a second press deletes it.
 
 use eqntide::MathNode;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::editing::{char_byte_offset, Editor};
 use crate::navigation::{Caret, Move};
@@ -33,22 +34,32 @@ impl Editor {
             if node.is_token() {
                 let char_count = node.text.chars().count();
                 if (backward && caret.offset > 0) || (!backward && caret.offset < char_count) {
-                    let delete_idx = if backward {
-                        caret.offset - 1
+                    let (del_start, del_end) = if node.tag == "mtext" {
+                        grapheme_delete_range(&node.text, caret.offset, backward).unwrap_or_else(
+                            || {
+                                if backward {
+                                    (caret.offset - 1, caret.offset)
+                                } else {
+                                    (caret.offset, caret.offset + 1)
+                                }
+                            },
+                        )
+                    } else if backward {
+                        (caret.offset - 1, caret.offset)
                     } else {
-                        caret.offset
+                        (caret.offset, caret.offset + 1)
                     };
                     let is_fence = node.is_fence_delimiter();
                     let Some(node) = editor.state.root.find_mut(caret.node) else {
                         return;
                     };
                     node.text.replace_range(
-                        char_byte_offset(&node.text, delete_idx)
-                            ..char_byte_offset(&node.text, delete_idx + 1),
+                        char_byte_offset(&node.text, del_start)
+                            ..char_byte_offset(&node.text, del_end),
                         "",
                     );
                     let now_empty = node.text.is_empty() && !is_fence;
-                    editor.state.caret.offset = delete_idx;
+                    editor.state.caret.offset = del_start;
                     if now_empty {
                         editor.prune_empty_token(caret.node, backward);
                     }
@@ -294,19 +305,41 @@ impl Editor {
             return;
         };
         if child.is_token() && !child.is_fence_delimiter() {
-            let char_count = child.text.chars().count();
-            if char_count > 1 {
-                let delete_idx = if backward { char_count - 1 } else { 0 };
-                child.text.replace_range(
-                    char_byte_offset(&child.text, delete_idx)
-                        ..char_byte_offset(&child.text, delete_idx + 1),
-                    "",
-                );
-                self.state.caret = Caret {
-                    node: child.id,
-                    offset: if backward { char_count - 1 } else { 0 },
-                };
-                return;
+            if child.tag == "mtext" {
+                let grapheme_count = child.text.graphemes(true).count();
+                if grapheme_count > 1 {
+                    let char_count = child.text.chars().count();
+                    let offset = if backward { char_count } else { 0 };
+                    if let Some((del_start, del_end)) =
+                        grapheme_delete_range(&child.text, offset, backward)
+                    {
+                        child.text.replace_range(
+                            char_byte_offset(&child.text, del_start)
+                                ..char_byte_offset(&child.text, del_end),
+                            "",
+                        );
+                        self.state.caret = Caret {
+                            node: child.id,
+                            offset: del_start,
+                        };
+                        return;
+                    }
+                }
+            } else {
+                let char_count = child.text.chars().count();
+                if char_count > 1 {
+                    let delete_idx = if backward { char_count - 1 } else { 0 };
+                    child.text.replace_range(
+                        char_byte_offset(&child.text, delete_idx)
+                            ..char_byte_offset(&child.text, delete_idx + 1),
+                        "",
+                    );
+                    self.state.caret = Caret {
+                        node: child.id,
+                        offset: if backward { char_count - 1 } else { 0 },
+                    };
+                    return;
+                }
             }
         }
         row.children.remove(index);
@@ -675,4 +708,22 @@ fn unwrap_single_transparent(mut node: &Node) -> &Node {
 /// Returns `true` if `node` is an `<mo>` whose trimmed single glyph is a big operator or integral.
 fn is_big_op_token(node: &Node) -> bool {
     node.tag == "mo" && is_big_op_glyph(&node.text)
+}
+
+/// Returns the `(start_char, end_char)` range of the extended grapheme cluster adjacent to
+/// `offset` in `<mtext>` `text` (to the left when `backward`, to the right otherwise).
+fn grapheme_delete_range(text: &str, offset: usize, backward: bool) -> Option<(usize, usize)> {
+    let mut start = 0usize;
+    for grapheme in text.graphemes(true) {
+        let end = start + grapheme.chars().count();
+        if backward {
+            if offset > start && offset <= end {
+                return Some((start, end));
+            }
+        } else if offset >= start && offset < end {
+            return Some((start, end));
+        }
+        start = end;
+    }
+    None
 }
