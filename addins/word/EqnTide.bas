@@ -2416,6 +2416,17 @@ Private Sub CaptureWordMutation(ByVal target As Object, ByRef snapshot As WordMu
     snapshot.Phase = "prepared"
 End Sub
 
+Private Function IsPlainTextWordSourceXml(ByRef xml As String) As Boolean
+    If Len(xml) = 0 Then Exit Function
+    If InStr(1, xml, "<m:oMath", vbTextCompare) > 0 Then Exit Function
+    If InStr(1, xml, "<w:object", vbTextCompare) > 0 Then Exit Function
+    If InStr(1, xml, "<w:drawing", vbTextCompare) > 0 Then Exit Function
+    If InStr(1, xml, "<w:pict", vbTextCompare) > 0 Then Exit Function
+    If InStr(1, xml, "<v:shape", vbTextCompare) > 0 Then Exit Function
+    If InStr(1, xml, "<v:imagedata", vbTextCompare) > 0 Then Exit Function
+    IsPlainTextWordSourceXml = True
+End Function
+
 Private Function WordMutationIntact(ByRef snapshot As WordMutationSnapshot) As Boolean
     On Error GoTo Unavailable
     If snapshot.Anchor.StoryLength <> snapshot.StoryLength Then Exit Function
@@ -2463,7 +2474,7 @@ Private Function RestoreWordMutation(ByRef snapshot As WordMutationSnapshot) As 
     Else
         probe.InsertXML snapshot.SourceXml
         xmlRestoreErr = Err.Number
-        If xmlRestoreErr <> 0 And Len(snapshot.SourceText) > 0 Then
+        If xmlRestoreErr <> 0 And Len(snapshot.SourceText) > 0 And IsPlainTextWordSourceXml(snapshot.SourceXml) Then
             Err.Clear
             probe.SetRange snapshot.Start, changedEnd
             probe.Text = snapshot.SourceText

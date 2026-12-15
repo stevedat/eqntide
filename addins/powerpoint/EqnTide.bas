@@ -1569,10 +1569,10 @@ Private Function InsertPictureEquation( _
         widthArg = widthPt
         heightArg = heightPt
     End If
-    If Len(emfPath) > 0 Then
+    If IsAllowedBridgePreviewFile(emfPath) Then
         If fso.FileExists(emfPath) Then Set picShape = TryAddPptPicture(slide, emfPath, leftPt, topPt, widthArg, heightArg)
     End If
-    If picShape Is Nothing And Len(pngPath) > 0 Then
+    If picShape Is Nothing And IsAllowedBridgePreviewFile(pngPath) Then
         If fso.FileExists(pngPath) Then Set picShape = TryAddPptPicture(slide, pngPath, leftPt, topPt, widthArg, heightArg)
     End If
     If picShape Is Nothing Then Err.Raise vbObjectError + 105, , "Failed to prepare the equation picture."
@@ -2302,7 +2302,7 @@ Private Function RecoveryValueJson(ByVal value As Variant) As String
     ElseIf VarType(value) = vbBoolean Then
         If value Then RecoveryValueJson = "true" Else RecoveryValueJson = "false"
     ElseIf IsNumeric(value) Then
-        RecoveryValueJson = Replace$(CStr(value), ",", ".")
+        RecoveryValueJson = NormalizeJsonNumberText(Replace$(CStr(value), ",", "."))
     Else
         RecoveryValueJson = "null"
     End If
@@ -2424,17 +2424,23 @@ Private Function TryReadEqnTidePictureMetadata( _
     If Not isEqn Or Len(outMathml) = 0 Or Len(outLatex) = 0 Or Len(outMode) = 0 Or Not hasFontTag Then
         Dim alt As String
         alt = shp.AlternativeText
+        Dim jsonPart As String
+        jsonPart = ""
         If Left$(alt, 8) = "EqnTide:" Or Left$(alt, 8) = "EQNTIDE:" Then
             isEqn = True
-            Dim jsonPart As String
             jsonPart = Mid$(alt, 9)
+        ElseIf InStr(1, alt, "[eqntide-meta]", vbTextCompare) > 0 Then
+            isEqn = True
+            jsonPart = Mid$(alt, InStr(1, alt, "[eqntide-meta]", vbTextCompare) + Len("[eqntide-meta]"))
+        ElseIf alt = "EqnTide equation" Then
+            isEqn = True
+        End If
+        If Len(jsonPart) > 0 Then
             If Len(outMathml) = 0 Then outMathml = ExtractJsonField(jsonPart, "mathml")
             If Len(outLatex) = 0 Then outLatex = ExtractJsonField(jsonPart, "latex")
             If Len(outMode) = 0 Then outMode = ExtractJsonField(jsonPart, "mode")
             If Not hasFontTag Then outFontPt = ParseSingleInvariant(ExtractJsonField(jsonPart, "font_pt"), 18)
             If Len(depthTagStr) = 0 And outDepthPt = 0 Then outDepthPt = ParseSingleInvariant(ExtractJsonField(jsonPart, "depth_pt"), 0)
-        ElseIf alt = "EqnTide equation" Then
-            isEqn = True
         End If
     End If
     On Error GoTo 0
@@ -2892,12 +2898,37 @@ Private Function CallBridgeSnippet( _
     End If
 End Function
 
+Private Function IsAllowedBridgePreviewFile(ByVal filePath As String) As Boolean
+    Dim normalized As String
+    normalized = Trim$(filePath)
+    If Len(normalized) = 0 Then Exit Function
+    If InStr(1, normalized, "..", vbBinaryCompare) > 0 Then Exit Function
+    normalized = Replace$(normalized, "/", "\")
+    Dim sepPos As Long
+    sepPos = InStrRev(normalized, "\")
+    If sepPos <= 1 Then Exit Function
+    Dim parentDir As String, parentName As String, fileName As String
+    parentDir = LCase$(Left$(normalized, sepPos - 1))
+    Dim parentSep As Long
+    parentSep = InStrRev(parentDir, "\")
+    If parentSep > 0 Then
+        parentName = Mid$(parentDir, parentSep + 1)
+    Else
+        parentName = parentDir
+    End If
+    fileName = LCase$(Mid$(normalized, sepPos + 1))
+    If parentName <> "previews" And Left$(parentName, 17) <> "eqntide-previews-" Then Exit Function
+    If Left$(fileName, 8) <> "eqntide_" Then Exit Function
+    If Right$(fileName, 4) <> ".emf" And Right$(fileName, 4) <> ".png" And Right$(fileName, 5) <> ".pptx" Then Exit Function
+    IsAllowedBridgePreviewFile = True
+End Function
+
 Private Sub DeleteTempFileQuietly(ByVal filePath As String)
-    If Len(filePath) = 0 Then Exit Sub
+    If Not IsAllowedBridgePreviewFile(filePath) Then Exit Sub
     On Error Resume Next
     Dim fso As Object
     Set fso = GetPptFso()
-    If fso.FileExists(filePath) Then fso.DeleteFile filePath, True
+    If fso.FileExists(filePath) Then fso.DeleteFile filePath, False
     On Error GoTo 0
 End Sub
 
@@ -2914,8 +2945,23 @@ Private Sub AcknowledgeBridgeSession(ByVal sessionId As String)
     On Error GoTo 0
 End Sub
 
+Private Function NormalizeJsonNumberText(ByVal rawText As String) As String
+    Dim cleaned As String
+    cleaned = Trim$(rawText)
+    If Left$(cleaned, 1) = "." Then
+        cleaned = "0" & cleaned
+    ElseIf Left$(cleaned, 2) = "-." Then
+        cleaned = "-0." & Mid$(cleaned, 3)
+    ElseIf Left$(cleaned, 2) = "+." Then
+        cleaned = "0." & Mid$(cleaned, 3)
+    ElseIf Left$(cleaned, 1) = "+" Then
+        cleaned = Mid$(cleaned, 2)
+    End If
+    NormalizeJsonNumberText = cleaned
+End Function
+
 Private Function FormatSingleInvariant(ByVal num As Single) As String
-    FormatSingleInvariant = Replace$(CStr(num), ",", ".")
+    FormatSingleInvariant = NormalizeJsonNumberText(Replace$(CStr(num), ",", "."))
 End Function
 
 Private Function ParseSingleInvariant(ByVal strVal As String, ByVal fallback As Single) As Single

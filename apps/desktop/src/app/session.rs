@@ -223,6 +223,7 @@ impl App {
                     .filter(|pt| pt.is_finite() && *pt > 0.0)
                     .unwrap_or(self.persisted.font_pt);
                 self.saved_font = self.font_pt;
+                self.ime.clear();
                 self.mark_canvas_changed();
                 let loaded_math = self.editor.math();
                 self.saved_xml = loaded_math.to_xml();
@@ -427,13 +428,20 @@ impl App {
         std::thread::spawn(move || {
             let result = (|| {
                 if let Some(id) = session {
-                    let path = format!("/session/{id}/{}", if save { "update" } else { "cancel" });
-                    let body =
-                        serde_json::json!({"mathml":mathml,"target_mode":mode,"font_pt":font});
-                    runtime::post(&path, &body)?;
+                    if save {
+                        let path = format!("/session/{id}/update");
+                        let body =
+                            serde_json::json!({"mathml":mathml,"target_mode":mode,"font_pt":font});
+                        runtime::post(&path, &body)?;
+                    } else {
+                        // Cancellation is best-effort so expired sessions or an offline bridge
+                        // can never trap the user in an uncloseable window.
+                        let _ =
+                            runtime::post(&format!("/session/{id}/cancel"), &serde_json::json!({}));
+                    }
                 }
                 for id in queued {
-                    runtime::post(&format!("/session/{id}/cancel"), &serde_json::json!({}))?;
+                    let _ = runtime::post(&format!("/session/{id}/cancel"), &serde_json::json!({}));
                 }
                 Ok(())
             })();

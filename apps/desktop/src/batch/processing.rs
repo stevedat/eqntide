@@ -44,11 +44,14 @@ pub(super) fn convert_item_with_cancel(
             };
         }
     };
+    // Close the staging file handle before `convert_document` atomically writes to it,
+    // avoiding sharing violations on Windows FAT32/exFAT/SMB volumes while retaining RAII cleanup.
+    let temp_path = temp.into_temp_path();
     let (mut response, diagnostics) =
         match eqntide::service::convert_document_with_cancel_and_diagnostics(
             &eqntide::service::ConvertDocumentRequest {
                 input_path: item.input.to_string_lossy().into_owned(),
-                output_path: Some(temp.path().to_string_lossy().into_owned()),
+                output_path: Some(temp_path.to_string_lossy().into_owned()),
                 target: target.into(),
                 preview: eqntide::PreviewFormat::Emf,
                 font_pt,
@@ -71,13 +74,13 @@ pub(super) fn convert_item_with_cancel(
         return BatchItemOutcome::Cancelled;
     }
     if overwrite {
-        if let Err(err) = temp.persist(&output) {
+        if let Err(err) = temp_path.persist(&output) {
             return BatchItemOutcome::Finished {
                 result: Err(err.to_string()),
                 diagnostics,
             };
         }
-    } else if let Err(err) = temp.persist_noclobber(&output) {
+    } else if let Err(err) = temp_path.persist_noclobber(&output) {
         return BatchItemOutcome::Finished {
             result: Err(err.to_string()),
             diagnostics,

@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Accept only single-component filenames without directory separators or traversal.
+/// Accept only managed `app-background-*.png` filenames without directory separators or traversal.
 pub(crate) fn sanitize_background_filename(name: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -13,7 +13,10 @@ pub(crate) fn sanitize_background_filename(name: &str) -> Option<String> {
     match (components.next(), components.next()) {
         (Some(Component::Normal(part)), None) => {
             let text = part.to_str()?;
-            if text.contains('/') || text.contains('\\') {
+            let has_valid_shape = text.starts_with(MANAGED_BACKGROUND_PREFIX)
+                && text.ends_with(".png")
+                && text.len() > MANAGED_BACKGROUND_PREFIX.len() + 4;
+            if !has_valid_shape || text.contains('/') || text.contains('\\') {
                 None
             } else {
                 Some(text.to_owned())

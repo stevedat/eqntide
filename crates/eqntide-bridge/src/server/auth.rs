@@ -54,20 +54,45 @@ pub fn load_or_create_bridge_token_in(dir: &Path) -> eqntide::error::Result<Stri
     Ok(token)
 }
 
+fn parse_host_and_optional_port(authority: &str) -> Option<&str> {
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.contains('/')
+        || authority.bytes().any(|byte| byte.is_ascii_whitespace())
+    {
+        return None;
+    }
+    if let Some(rest) = authority.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let host = &rest[..end];
+        let trailing = &rest[end + 1..];
+        if trailing.is_empty() {
+            return Some(host);
+        }
+        let port = trailing.strip_prefix(':')?;
+        if !port.is_empty() && port.parse::<u16>().is_ok() {
+            return Some(host);
+        }
+        return None;
+    }
+    if let Some((host, port)) = authority.split_once(':') {
+        if host.is_empty() || port.is_empty() || port.parse::<u16>().is_err() {
+            return None;
+        }
+        return Some(host);
+    }
+    Some(authority)
+}
+
 /// Validate that the `Host` header resolves strictly to local loopback (anti-DNS-rebinding).
 pub fn is_valid_host(host: &str) -> bool {
-    let host_trimmed = host.trim();
-    let host_part = if host_trimmed.starts_with('[') {
-        if let Some(end) = host_trimmed.find(']') {
-            &host_trimmed[1..end]
-        } else {
-            host_trimmed
-        }
-    } else {
-        host_trimmed.split(':').next().unwrap_or(host_trimmed)
+    let Some(host_part) = parse_host_and_optional_port(host.trim()) else {
+        return false;
     };
-
-    matches!(host_part, "127.0.0.1" | "localhost" | "::1")
+    matches!(
+        host_part.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
 }
 
 /// Validate that the `Origin` header matches localhost, HTTPS Office Add-in, or WPS origins.
@@ -85,16 +110,10 @@ pub fn is_allowed_origin(origin: &str) -> bool {
         return false;
     };
     let host_and_port = rest.split('/').next().unwrap_or("").trim();
-    let host = if host_and_port.starts_with('[') {
-        if let Some(end) = host_and_port.find(']') {
-            &host_and_port[1..end]
-        } else {
-            host_and_port
-        }
-    } else {
-        host_and_port.split(':').next().unwrap_or(host_and_port)
+    let Some(host_part) = parse_host_and_optional_port(host_and_port) else {
+        return false;
     };
-    let host = host.to_ascii_lowercase();
+    let host = host_part.to_ascii_lowercase();
 
     // 1. Localhost origins (HTTP or HTTPS)
     if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") {
@@ -138,7 +157,10 @@ pub(super) fn generate_random_token() -> String {
 }
 
 pub(super) fn is_valid_token_format(token: &str) -> bool {
-    token.len() >= 16 && token.bytes().all(|byte| byte.is_ascii_graphic())
+    token.len() >= 16
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 pub(super) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
@@ -161,8 +183,11 @@ pub(super) fn push_jsaddons_dirs(base: &Path, out: &mut Vec<PathBuf>) {
 
 /// Write `bridge-token.js` into every existing WPS add-in directory in `dirs`.
 pub(super) fn sync_wps_addin_token_in_dirs(token: &str, dirs: &[PathBuf]) {
+    let Ok(encoded_token) = serde_json::to_string(token) else {
+        return;
+    };
     let payload = format!(
-        "// Generated per-user EqnTide bridge token\nwindow.EQNTIDE_BRIDGE_TOKEN = \"{token}\";\n"
+        "// Generated per-user EqnTide bridge token\nwindow.EQNTIDE_BRIDGE_TOKEN = {encoded_token};\n"
     );
     for dir in dirs {
         if dir.is_dir() {

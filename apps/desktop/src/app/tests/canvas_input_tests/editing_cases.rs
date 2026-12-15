@@ -865,3 +865,37 @@ fn explicit_template_wrapping_across_palette_commands_and_shorthands() {
     int_app.insert_template(r"\int");
     assert_eq!(int_app.latex, r"\int");
 }
+
+#[test]
+fn ime_window_blur_and_tab_switch_clear_preedit_without_locking_out_input() {
+    let ctx = egui::Context::default();
+    let mut app = crate::app::tests::helpers::app();
+    let _ = run_ui_pass_frame(&ctx, &mut app, vec![]);
+
+    // 1. Preedit sets `app.ime`; losing window focus must clear it so typing works again.
+    let _ = run_ui_pass_frame(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: "a".into(),
+            active_range_chars: None,
+        })],
+    );
+    assert_eq!(app.ime, "a");
+    let _ = run_ui_pass_frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::WindowFocused(false),
+            egui::Event::Text("x".into()),
+        ],
+    );
+    assert!(app.ime.is_empty());
+    assert_eq!(app.latex, "x");
+
+    // 2. Switching away from the Editor tab also clears any stale IME preedit.
+    app.ime = "stale".into();
+    app.tab = 1;
+    let _ = run_ui_pass_frame(&ctx, &mut app, vec![]);
+    assert!(app.ime.is_empty());
+}

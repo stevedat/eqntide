@@ -1002,3 +1002,25 @@ fn icon_style_defaults_round_trips_and_falls_back_safely() {
         assert_eq!(loaded.theme, ThemeMode::Light);
     }
 }
+
+#[test]
+fn sanitize_background_filename_requires_managed_prefix_and_png_extension() {
+    assert_eq!(
+        sanitize_background_filename("app-background-1234.png").as_deref(),
+        Some("app-background-1234.png")
+    );
+    for rejected in [
+        "",
+        "settings.1.12.1.json",
+        "app-background-.png",
+        "app-background-1234.jpg",
+        "../app-background-1234.png",
+        "sub/app-background-1234.png",
+    ] {
+        assert_eq!(
+            sanitize_background_filename(rejected),
+            None,
+            "must reject unmanaged background filename: {rejected}"
+        );
+    }
+}
