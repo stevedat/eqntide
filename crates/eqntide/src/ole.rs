@@ -482,21 +482,23 @@ fn parse_directory_entries(dir_bytes: &[u8]) -> Vec<DirItem> {
 }
 
 fn collect_fat_sector_ids(data: &[u8], header: &CfbHeader) -> Option<Vec<u32>> {
+    let max_physical_sectors = data.len() / header.sector_size + 1;
+    let mut visited_fat = std::collections::HashSet::new();
     let mut fat_sects = Vec::new();
+
     for i in 0..CFB_HEADER_DIFAT_ENTRIES {
         let sect = get_u32(data, 76 + i * 4)?;
-        if sect < DIFSECT {
-            fat_sects.push(sect);
-        }
+        record_fat_sector_id(sect, max_physical_sectors, &mut visited_fat, &mut fat_sects);
     }
 
     let mut difat_sect = header.first_difat_sect;
-    let max_difat = header
-        .num_difat_sects
-        .min(data.len() / header.sector_size + 1);
+    let max_difat = header.num_difat_sects.min(max_physical_sectors);
     let mut visited_difat = std::collections::HashSet::new();
     for _ in 0..max_difat {
-        if difat_sect >= DIFSECT || !visited_difat.insert(difat_sect) {
+        if difat_sect >= DIFSECT
+            || fat_sects.len() >= max_physical_sectors
+            || !visited_difat.insert(difat_sect)
+        {
             break;
         }
         let Some(sector) = read_sector(data, header.sector_size, difat_sect) else {
@@ -505,8 +507,9 @@ fn collect_fat_sector_ids(data: &[u8], header: &CfbHeader) -> Option<Vec<u32>> {
         let entries = header.sector_size / 4;
         for i in 0..entries.saturating_sub(1) {
             if let Some(sect) = get_u32(sector, i * 4) {
-                if sect < DIFSECT {
-                    fat_sects.push(sect);
+                record_fat_sector_id(sect, max_physical_sectors, &mut visited_fat, &mut fat_sects);
+                if fat_sects.len() >= max_physical_sectors {
+                    break;
                 }
             }
         }
@@ -515,8 +518,28 @@ fn collect_fat_sector_ids(data: &[u8], header: &CfbHeader) -> Option<Vec<u32>> {
     Some(fat_sects)
 }
 
+fn record_fat_sector_id(
+    sect: u32,
+    max_physical_sectors: usize,
+    visited_fat: &mut std::collections::HashSet<u32>,
+    fat_sects: &mut Vec<u32>,
+) {
+    if sect < DIFSECT
+        && (sect as usize) < max_physical_sectors
+        && fat_sects.len() < max_physical_sectors
+        && visited_fat.insert(sect)
+    {
+        fat_sects.push(sect);
+    }
+}
+
 fn collect_fat(data: &[u8], sector_size: usize, fat_sects: &[u32]) -> Vec<u32> {
-    let mut fat = Vec::with_capacity(fat_sects.len() * (sector_size / 4));
+    let entries_per_sector = sector_size / 4;
+    let capacity = fat_sects
+        .len()
+        .saturating_mul(entries_per_sector)
+        .min(data.len() / 4 + entries_per_sector);
+    let mut fat = Vec::with_capacity(capacity);
     for &sect in fat_sects {
         if let Some(sector) = read_sector(data, sector_size, sect) {
             for entry in sector.as_chunks::<4>().0 {
@@ -571,7 +594,11 @@ impl<'a> CfbReader<'a> {
             self.header.sector_size,
             &self.fat,
             self.header.first_minifat_sect,
-            Some(self.header.num_minifat_sects * self.header.sector_size),
+            Some(
+                self.header
+                    .num_minifat_sects
+                    .saturating_mul(self.header.sector_size),
+            ),
         );
         bytes
             .as_chunks::<4>()
@@ -766,7 +793,7 @@ pub fn extract_mtef_from_emf(data: &[u8]) -> Option<Vec<u8>> {
             // offset + 8: cbData (u32)
             // offset + 12: CommentData (cbData bytes)
             let cb_data = get_u32(data, pos + 8)? as usize;
-            let data_end = (pos + 12 + cb_data).min(next_pos);
+            let data_end = pos.saturating_add(12).saturating_add(cb_data).min(next_pos);
             if pos + 12 <= data_end {
                 let comment_data = &data[pos + 12..data_end];
                 if let Some(app_off) = comment_data.windows(8).position(|w| w == b"AppsMFCC") {
@@ -1025,5 +1052,36 @@ mod tests {
         assert_eq!(extract_mtef_from_wmf(&valid_wmf).unwrap().len(), 128);
         let oversized_wmf = build_wmf(75, 60_000);
         assert!(extract_mtef_from_wmf(&oversized_wmf).is_none());
+    }
+
+    #[test]
+    fn crafted_cfb_duplicate_difat_fat_sectors_cannot_amplify_memory() {
+        // 3 x 64 KiB sectors: header (sector -1), sector 0 (FAT), sector 1 (DIFAT).
+        // All 16,383 DIFAT entries point to sector 0; without deduplication this would
+        // pre-allocate >1 GiB in `collect_fat`.
+        let sector_size = 1usize << 16;
+        let mut cfb = vec![0u8; sector_size * 3];
+        cfb[0..8].copy_from_slice(&MAGIC);
+        put_u16(&mut cfb, 30, 16); // sector_shift = 16 -> 64 KiB sectors
+        put_u16(&mut cfb, 32, 6); // mini_shift = 6 -> 64 B mini sectors
+        put_u32(&mut cfb, 48, 0); // first_dir_sect
+        put_u32(&mut cfb, 56, 4096); // mini_cutoff
+        put_u32(&mut cfb, 60, ENDOFCHAIN); // first_minifat_sect
+        put_u32(&mut cfb, 68, 1); // first_difat_sect = sector 1
+        put_u32(&mut cfb, 72, 1); // num_difat_sects = 1
+        for i in 0..CFB_HEADER_DIFAT_ENTRIES {
+            put_u32(&mut cfb, 76 + i * 4, 0);
+        }
+        let difat_off = sector_size * 2;
+        let entries = sector_size / 4;
+        for i in 0..(entries - 1) {
+            put_u32(&mut cfb, difat_off + i * 4, 0);
+        }
+        put_u32(&mut cfb, difat_off + (entries - 1) * 4, ENDOFCHAIN);
+
+        let header = CfbHeader::parse(&cfb).expect("parse header");
+        let fat_sects = collect_fat_sector_ids(&cfb, &header).expect("collect FAT ids");
+        assert_eq!(fat_sects, vec![0]);
+        assert!(extract_mtef_from_ole(&cfb).is_none());
     }
 }

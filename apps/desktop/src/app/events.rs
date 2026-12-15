@@ -142,12 +142,9 @@ impl App {
                     self.busy = false;
                     match result {
                         Ok(value) => {
-                            if value["state"]
-                                .as_str()
-                                .is_some_and(|state| state != "waiting")
-                            {
+                            if value["state"].as_str() != Some("waiting") {
                                 self.status = format!(
-                                    "Session {id} has already completed; current work retained."
+                                    "Session {id} is no longer waiting; current work retained."
                                 );
                                 continue;
                             }

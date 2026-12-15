@@ -1,6 +1,6 @@
 //! Structural MathML encoders for MTEF scripts, enclosures, piles, and matrices.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::mathml::MathNode;
 use crate::mtef::{
     boxed, long_division, matrix, pile, presubscript, presubsuperscript, presuperscript,
@@ -9,6 +9,9 @@ use crate::mtef::{
 };
 
 use super::MathmlEncoder;
+
+const MAX_MATRIX_ROWS: usize = 127;
+const MAX_MATRIX_COLUMNS: usize = 64;
 
 impl MathmlEncoder {
     /// Encode `<mmultiscripts>` including optional `<mprescripts/>` prescripts.
@@ -161,6 +164,16 @@ impl MathmlEncoder {
             return Ok(pile(halign, VALIGN_CENTER_BASELINE, &row_refs));
         }
 
+        if row_count > MAX_MATRIX_ROWS {
+            return Err(Error::InvalidMtef(format!(
+                "MTEF matrix has {row_count} rows; maximum is {MAX_MATRIX_ROWS}"
+            )));
+        }
+        if col_count > MAX_MATRIX_COLUMNS {
+            return Err(Error::InvalidMtef(format!(
+                "MTEF matrix has {col_count} columns; maximum is {MAX_MATRIX_COLUMNS}"
+            )));
+        }
         let mut encoded_cells = Vec::with_capacity(row_count * col_count);
         for row in &node.children {
             for col_idx in 0..col_count {

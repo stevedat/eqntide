@@ -132,7 +132,9 @@ pub(super) fn parse_v5_record(
                         ..
                     } = obj
                     {
-                        embells.push(embell_code as u8);
+                        if embells.len() < super::parse::MAX_EMBELLISHMENTS_PER_CHAR {
+                            embells.push(embell_code as u8);
+                        }
                     }
                 }
             }

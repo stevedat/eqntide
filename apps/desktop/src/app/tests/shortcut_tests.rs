@@ -1291,3 +1291,64 @@ fn settings_recorder_rejects_preserved_editing_clipboard_and_navigation_shortcut
         app.shortcut_conflict = None;
     }
 }
+
+#[test]
+fn filtering_shortcuts_while_scrolled_past_new_row_count_does_not_panic() {
+    let ctx = egui::Context::default();
+    ThemeTokens::apply_style(&ctx);
+    let mut app = super::helpers::app();
+    app.tab = 2;
+    let screen_rect = Rect::from_min_size(Pos2::ZERO, Vec2::from(MIN_WINDOW_SIZE));
+    let outer_hover_pos = Pos2::new(120.0, 280.0);
+    let mut time = 0.0;
+    for _ in 0..2 {
+        time += 0.1;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen_rect),
+                time: Some(time),
+                predicted_dt: 1.0 / 60.0,
+                events: vec![egui::Event::PointerMoved(outer_hover_pos)],
+                ..Default::default()
+            },
+            |ui| app.draw_ui(ui),
+        )
+        .textures_delta
+        .clear();
+    }
+
+    // Scroll Settings down to reveal the shortcuts list, scroll that list to its bottom,
+    // then filter to a single row so `show_rows` initially sees an empty visible range.
+    let revealed = run_wheel_and_settle(
+        &ctx,
+        &mut app,
+        screen_rect,
+        &mut time,
+        outer_hover_pos,
+        -480.0,
+    );
+    let right_list_pos = find_text_center(&revealed, |text| text == "Set shortcut");
+    let _ = run_wheel_and_settle(
+        &ctx,
+        &mut app,
+        screen_rect,
+        &mut time,
+        right_list_pos,
+        -30000.0,
+    );
+    app.shortcut_search = "Binomial".into();
+    for _ in 0..3 {
+        time += 0.05;
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen_rect),
+                time: Some(time),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            },
+            |ui| app.draw_ui(ui),
+        )
+        .textures_delta
+        .clear();
+    }
+}

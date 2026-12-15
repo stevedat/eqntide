@@ -34,4 +34,4 @@ pub use server::{
     WindowCallback, WindowRequestCallback, BRIDGE_TOKEN_HEADER, DEFAULT_HOST, DEFAULT_PORT,
 };
 pub use session::{DiagnosticCallback, DiagnosticEvent, SessionManager, SessionState};
-pub use uri::{format_custom_uri, parse_custom_uri, CustomUriAction};
+pub use uri::{format_custom_uri, is_valid_session_id, parse_custom_uri, CustomUriAction};

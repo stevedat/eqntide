@@ -1206,3 +1206,35 @@ fn desktop_error_reports_redact_ipc_secret() {
     assert!(!bridge_md.contains(&ipc_secret), "{bridge_md}");
     assert!(bridge_md.contains("<REDACTED>"), "{bridge_md}");
 }
+
+#[test]
+fn unsafe_uri_session_ids_and_missing_state_payloads_are_rejected() {
+    let ctx = egui::Context::default();
+    let mut app = super::helpers::app();
+
+    app.handle_launch_args(
+        vec![
+            "eqntide://open?session_id=latest".into(),
+            "eqntide://open?session_id=foo%2Fwait%3Ftimeout%3D300".into(),
+        ],
+        &ctx,
+    );
+    assert!(app.session.is_none());
+    assert!(app.loading_session.is_none());
+    assert!(!app.busy);
+
+    app.loading_session = Some("sess-1".into());
+    app.tx
+        .send(Event::Session(
+            "sess-1".into(),
+            Ok(serde_json::json!({
+                "status": "ok",
+                "session_id": "sess-1"
+            })),
+        ))
+        .unwrap();
+    app.process_events(&ctx);
+    assert!(app.session.is_none());
+    assert!(app.loading_session.is_none());
+    assert!(!app.busy);
+}

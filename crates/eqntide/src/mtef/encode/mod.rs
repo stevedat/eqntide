@@ -157,8 +157,13 @@ impl MathmlEncoder {
                 {
                     let split_end = find_bigop_operand_end(&children[idx + 1..]) + (idx + 1);
                     if split_end > idx + 1 {
-                        let main_bytes =
-                            self.encode_children_slice(&children[idx + 1..split_end])?;
+                        if self.depth >= MAX_DEPTH {
+                            return Err(crate::error::Error::TooDeep);
+                        }
+                        self.depth += 1;
+                        let main_result = self.encode_children_slice(&children[idx + 1..split_end]);
+                        self.depth -= 1;
+                        let main_bytes = main_result?;
                         let lower_bytes = match lower_node {
                             Some(node) => self.dispatch(node)?,
                             None => Vec::new(),

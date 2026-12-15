@@ -165,7 +165,15 @@ fn build_palette_atlas(
         }
         pages.push(texture);
     }
-    let texture = pages.remove(0);
+    let texture = if pages.is_empty() {
+        ctx.load_texture(
+            "eqntide-palette-atlas-empty",
+            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
+            egui::TextureOptions::LINEAR,
+        )
+    } else {
+        pages.remove(0)
+    };
     PaletteAtlas {
         texture,
         extra_pages: pages,
