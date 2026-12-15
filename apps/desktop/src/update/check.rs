@@ -5,9 +5,9 @@ use crate::version::{parse_running_version, parse_stable_semver};
 use std::time::Duration;
 
 pub(super) const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/vananh2801/eqntide/releases/latest";
-const GITHUB_NEW_ISSUE_URL: &str = "https://github.com/vananh2801/eqntide/issues/new";
-const ALLOWED_RELEASE_URL_PREFIX: &str = "https://github.com/vananh2801/eqntide/";
+    "https://api.github.com/repos/stevedat/eqntide/releases/latest";
+const GITHUB_NEW_ISSUE_URL: &str = "https://github.com/stevedat/eqntide/issues/new";
+const ALLOWED_RELEASE_URL_PREFIX: &str = "https://github.com/stevedat/eqntide/";
 const CHECKSUMS_ASSET_NAME: &str = "SHA256SUMS.txt";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_GITHUB_ISSUE_URL_LEN: usize = 1500;
@@ -244,27 +244,27 @@ mod tests {
             "tag_name": tag,
             "draft": draft,
             "prerelease": prerelease,
-            "html_url": format!("https://github.com/vananh2801/eqntide/releases/tag/{tag}"),
+            "html_url": format!("https://github.com/stevedat/eqntide/releases/tag/{tag}"),
             "assets": [
                 {
                     "name": "eqntide-0.12.0-windows-x64-setup.exe",
-                    "browser_download_url": "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
                 },
                 {
                     "name": "eqntide-0.12.0-linux-x64.deb",
-                    "browser_download_url": "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.deb"
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.deb"
                 },
                 {
                     "name": "eqntide-0.12.0-linux-x64.rpm",
-                    "browser_download_url": "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.rpm"
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.rpm"
                 },
                 {
                     "name": "eqntide-0.12.0-linux-x64.tar.gz",
-                    "browser_download_url": "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.tar.gz"
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-linux-x64.tar.gz"
                 },
                 {
                     "name": "SHA256SUMS.txt",
-                    "browser_download_url": "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/SHA256SUMS.txt"
+                    "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/SHA256SUMS.txt"
                 }
             ]
         })
@@ -319,10 +319,10 @@ mod tests {
             "tag_name": "v0.12.0",
             "draft": false,
             "prerelease": false,
-            "html_url": "https://github.com/vananh2801/eqntide/releases/tag/v0.12.0",
+            "html_url": "https://github.com/stevedat/eqntide/releases/tag/v0.12.0",
             "assets": [{
                 "name": "eqntide-0.12.0-windows-x64-setup.exe",
-                "browser_download_url": "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
+                "browser_download_url": "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
             }]
         });
         let win_mode = InstallMode::WindowsNsis {
@@ -425,7 +425,7 @@ mod tests {
             "tag_name": "v0.12.0",
             "draft": false,
             "prerelease": false,
-            "html_url": "https://github.com/vananh2801/eqntide/releases/tag/v0.12.0",
+            "html_url": "https://github.com/stevedat/eqntide/releases/tag/v0.12.0",
             "assets": [{
                 "name": "eqntide-0.12.0-windows-x64-setup.exe",
                 "browser_download_url": "https://evil.example.com/eqntide-0.12.0-windows-x64-setup.exe"
@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn github_issue_url_is_trusted_percent_encoded_and_bounded() {
         let url = build_github_issue_url("1.5.0-beta.1", "windows", "x86_64");
-        assert!(url.starts_with("https://github.com/vananh2801/eqntide/issues/new?title="));
+        assert!(url.starts_with("https://github.com/stevedat/eqntide/issues/new?title="));
         assert!(is_trusted_release_url(&url));
         assert!(url.len() < MAX_GITHUB_ISSUE_URL_LEN);
         assert!(!url.chars().any(char::is_whitespace));

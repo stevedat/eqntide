@@ -13,7 +13,7 @@ license = "MIT"
 authors = ["Anh"]
 keywords = ["omml", "mathtype", "latex", "docx", "mathml"]
 categories = ["command-line-utilities", "text-processing", "parser-implementations"]
-repository = "https://github.com/vananh2801/eqntide"
+repository = "https://github.com/stevedat/eqntide"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

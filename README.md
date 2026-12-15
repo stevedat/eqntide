@@ -17,11 +17,11 @@ A standalone, high-performance **bidirectional math equation converter and edito
 
 ## Installation & Office Integration
 
-> **Platform scope:** Official releases target **Windows (x64)** and **Linux (x64)** (macOS is currently suspended). Word and PowerPoint use VBA global add-ins (`.dotm` / `.ppam`); WPS Office uses JS add-ins for Writer (`wps`) and Presentation (`wpp`). All add-ins talk to the local bridge on `http://127.0.0.1:17890` — everything stays offline with no telemetry (only **About → Check for updates** queries GitHub Releases on demand).
+> **Platform scope:** Official release bundles currently target **Windows (x64)** and **Linux (x64)**; **macOS (Apple Silicon)** native builds and workspace tests are verified in CI and can be built directly from source. Word and PowerPoint use VBA global add-ins (`.dotm` / `.ppam`); WPS Office uses JS add-ins for Writer (`wps`) and Presentation (`wpp`). All add-ins talk to the local bridge on `http://127.0.0.1:17890` — everything stays offline with no telemetry (only **About → Check for updates** queries GitHub Releases on demand).
 
 ### Windows
 
-Download and run **`eqntide-<version>-windows-x64-setup.exe`** from [GitHub Releases](https://github.com/vananh2801/eqntide/releases/latest) (prompts for Administrator UAC). It installs EqnTide under `C:\Program Files\EqnTide` and automatically configures Word, PowerPoint, and WPS add-ins plus the per-user local bridge for every Windows account. Close Word, PowerPoint, and WPS before upgrading.
+Download and run **`eqntide-<version>-windows-x64-setup.exe`** from [GitHub Releases](https://github.com/stevedat/eqntide/releases/latest) (prompts for Administrator UAC). It installs EqnTide under `C:\Program Files\EqnTide` and automatically configures Word, PowerPoint, and WPS add-ins plus the per-user local bridge for every Windows account. Close Word, PowerPoint, and WPS before upgrading.
 
 ### Linux
 
@@ -93,7 +93,7 @@ eqntide-cli --server
 ### Rust Library (`eqntide`)
 
 ```toml
-eqntide = { git = "https://github.com/vananh2801/eqntide.git", tag = "v1.12.3" }
+eqntide = { git = "https://github.com/stevedat/eqntide.git", branch = "main" }
 ```
 
 ```rust

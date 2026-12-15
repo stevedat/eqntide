@@ -61,9 +61,9 @@ fn update_check_events_ignore_stale_sequences_and_deduplicate_in_flight() {
 
     let release = UpdateRelease {
         version: "0.12.0".into(),
-        release_url: "https://github.com/vananh2801/eqntide/releases/tag/v0.12.0".into(),
+        release_url: "https://github.com/stevedat/eqntide/releases/tag/v0.12.0".into(),
         download_url:
-            "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
+            "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
                 .into(),
         asset: None,
         checksums_url: None,
@@ -133,9 +133,9 @@ fn about_update_states_render_expected_controls_and_open_validated_url() {
 
     let release = UpdateRelease {
         version: "0.12.0".into(),
-        release_url: "https://github.com/vananh2801/eqntide/releases/tag/v0.12.0".into(),
+        release_url: "https://github.com/stevedat/eqntide/releases/tag/v0.12.0".into(),
         download_url:
-            "https://github.com/vananh2801/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
+            "https://github.com/stevedat/eqntide/releases/download/v0.12.0/eqntide-0.12.0-windows-x64-setup.exe"
                 .into(),
         asset: None,
         checksums_url: None,
@@ -304,14 +304,14 @@ fn about_error_reports_and_support_controls_persist_reset_and_open_issue_url() {
 fn eligible_update_release() -> UpdateRelease {
     UpdateRelease {
         version: "1.11.0".into(),
-        release_url: "https://github.com/vananh2801/eqntide/releases/tag/v1.11.0".into(),
-        download_url: "https://github.com/vananh2801/eqntide/releases/tag/v1.11.0".into(),
+        release_url: "https://github.com/stevedat/eqntide/releases/tag/v1.11.0".into(),
+        download_url: "https://github.com/stevedat/eqntide/releases/tag/v1.11.0".into(),
         asset: Some(crate::update::UpdateAsset {
             name: "eqntide-1.11.0-linux-x64.deb".into(),
-            url: "https://github.com/vananh2801/eqntide/releases/download/v1.11.0/eqntide-1.11.0-linux-x64.deb".into(),
+            url: "https://github.com/stevedat/eqntide/releases/download/v1.11.0/eqntide-1.11.0-linux-x64.deb".into(),
         }),
         checksums_url: Some(
-            "https://github.com/vananh2801/eqntide/releases/download/v1.11.0/SHA256SUMS.txt"
+            "https://github.com/stevedat/eqntide/releases/download/v1.11.0/SHA256SUMS.txt"
                 .into(),
         ),
         install_mode: crate::update::InstallMode::LinuxDeb {

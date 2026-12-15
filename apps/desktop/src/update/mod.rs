@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
 
 /// Public GitHub Releases page used as a safe fallback link.
-pub(crate) const GITHUB_RELEASES_PAGE_URL: &str = "https://github.com/vananh2801/eqntide/releases";
+pub(crate) const GITHUB_RELEASES_PAGE_URL: &str = "https://github.com/stevedat/eqntide/releases";
 
 pub use check::{build_github_issue_url, is_trusted_release_url, UpdateCheckOutcome};
 

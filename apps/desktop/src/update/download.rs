@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn production_policy_rejects_http_downgrade_and_untrusted_hosts() {
         assert!(validate_url_against_policy(
-            "https://github.com/vananh2801/eqntide/releases/download/v1.0.0/app.deb",
+            "https://github.com/stevedat/eqntide/releases/download/v1.0.0/app.deb",
             PRODUCTION_POLICY
         )
         .is_ok());
@@ -650,7 +650,7 @@ mod tests {
         .is_ok());
 
         assert!(validate_url_against_policy(
-            "http://github.com/vananh2801/eqntide/releases/download/v1.0.0/app.deb",
+            "http://github.com/stevedat/eqntide/releases/download/v1.0.0/app.deb",
             PRODUCTION_POLICY
         )
         .is_err());
@@ -659,7 +659,7 @@ mod tests {
                 .is_err()
         );
         assert!(validate_url_against_policy(
-            "https://user@github.com/vananh2801/eqntide",
+            "https://user@github.com/stevedat/eqntide",
             PRODUCTION_POLICY
         )
         .is_err());
