@@ -46,7 +46,7 @@ pub fn convert_document_with_cancel_and_diagnostics(
             "font_pt must be a finite number between 1.0 and 200.0",
         ));
     }
-    if !matches!(req.target.as_str(), "omml" | "mathtype") {
+    if !matches!(req.target.as_str(), "omml" | "mathtype" | "nidooffice") {
         return Err(ServiceError::new(
             ServiceErrorKind::InvalidInput,
             format!("unknown document target '{}'", req.target),
@@ -103,6 +103,21 @@ pub fn convert_document_with_cancel_and_diagnostics(
             },
             cancel,
         ),
+        "nidooffice" => convert_nidooffice_hybrid_with_diagnostics(
+            input,
+            output,
+            &NidoOfficeOptions {
+                preview,
+                font_pt: req.font_pt,
+                math_font: req
+                    .math_font
+                    .clone()
+                    .or_else(|| NidoOfficeOptions::default().math_font),
+                parse_latex: true,
+            },
+            cancel,
+        )
+        .map(|(summary, diagnostics)| (ConversionSummary::from(summary), diagnostics)),
         other => {
             return Err(ServiceError::new(
                 ServiceErrorKind::InvalidInput,

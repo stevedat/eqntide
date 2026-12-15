@@ -14,6 +14,7 @@ pub(super) fn batch_report_session(
     let (operation, target_mode, report_font_pt) = match target {
         "omml" => ("convert-omml", "omml", font_pt),
         "mathtype" => ("convert-mathtype", "mathtype", font_pt),
+        "nidooffice" => ("convert-nidooffice", "nidooffice", font_pt),
         _ => return None,
     };
     Some(eqntide::diagnostics::BatchReportSession::from_override(

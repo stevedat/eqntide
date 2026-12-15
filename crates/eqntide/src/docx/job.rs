@@ -43,6 +43,7 @@ pub(super) struct Job {
     pub(super) ole_index: usize,
     pub(super) img_index: usize,
     pub(super) opts: Options,
+    pub(super) only_nidooffice_complex: bool,
     pub(super) summary: ConversionSummary,
 }
 
@@ -88,7 +89,15 @@ impl Job {
                 .map(|item| {
                     let element = element_at(&self.doc_root, &item.path)
                         .ok_or_else(|| Error::Xml("equation disappeared".into()))?;
-                    prepare_item(item, element, &lookup, &rel_map, self.opts, cancel)
+                    prepare_item(
+                        item,
+                        element,
+                        &lookup,
+                        &rel_map,
+                        self.opts,
+                        self.only_nidooffice_complex,
+                        cancel,
+                    )
                 })
                 .collect();
             drop(cache);

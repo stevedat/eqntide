@@ -820,3 +820,93 @@ fn server_mode_rejects_non_loopback_hosts_and_accepts_loopback_formats() {
         );
     }
 }
+
+#[test]
+fn nidooffice_profile_parse_latex_extract_and_search_cli() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("paper.docx");
+    let output = temp.path().join("paper_nido.docx");
+    std::fs::write(
+        &input,
+        eqntide::docx::test_support::source_package(
+            r#"<w:r><w:t>Simple $x^2 + y^2 = z^2$ and map $A \xrightarrow{f} B$.</w:t></w:r>"#,
+        ),
+    )
+    .unwrap();
+
+    // 1. Convert with --profile nidooffice --json (auto-parses delimited LaTeX and promotes complex)
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = run_with_io(
+        [
+            "eqntide-cli",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--profile",
+            "nidooffice",
+            "--json",
+        ],
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0, "stderr: {}", String::from_utf8_lossy(&err));
+    let conv_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(conv_json["target"], "nidooffice");
+    assert_eq!(conv_json["nidooffice"]["parsed_latex"], 2);
+    assert_eq!(conv_json["nidooffice"]["kept_omml"], 1);
+    assert_eq!(conv_json["nidooffice"]["converted_mathtype"], 1);
+    assert!(output.is_file());
+
+    // 2. --extract --json returns both equations (1 OMML + 1 MathType)
+    out.clear();
+    err.clear();
+    let code = run_with_io(
+        [
+            "eqntide-cli",
+            output.to_str().unwrap(),
+            "--extract",
+            "--json",
+        ],
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0, "stderr: {}", String::from_utf8_lossy(&err));
+    let extract_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(extract_json["total_equations"], 2);
+
+    // 3. --search finds x^2 inside the directory
+    out.clear();
+    err.clear();
+    let code = run_with_io(
+        [
+            "eqntide-cli",
+            temp.path().to_str().unwrap(),
+            "--search",
+            "x^2",
+            "--json",
+        ],
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0, "stderr: {}", String::from_utf8_lossy(&err));
+    let search_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(search_json["total_equations"].as_u64().unwrap() >= 1);
+
+    // 4. --profile nidooffice rejects --omml-fallback (which renders blank in NidoOffice)
+    out.clear();
+    err.clear();
+    let code = run_with_io(
+        [
+            "eqntide-cli",
+            input.to_str().unwrap(),
+            "--profile",
+            "nidooffice",
+            "--omml-fallback",
+        ],
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 2);
+    assert!(String::from_utf8_lossy(&err).contains("incompatible"));
+}

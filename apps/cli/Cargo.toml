@@ -14,6 +14,8 @@ eqntide = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 log = { workspace = true }
 rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 eqntide = { workspace = true, features = ["test-support"] }

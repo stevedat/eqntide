@@ -9,10 +9,11 @@ use clap::Parser;
 
 mod conversion;
 mod dispatch;
+mod mcp;
 mod paths;
 
-use conversion::convert_single_file_with_diagnostics;
-use dispatch::run_conversion;
+use conversion::{convert_single_file_with_diagnostics, SingleConversionResult};
+use dispatch::{run_conversion, run_extract};
 use paths::{collect_docx_files_recursive, default_dir_output, default_file_output, is_docx_file};
 
 static LOGGER: StderrLogger = StderrLogger;
@@ -26,8 +27,12 @@ static LOGGER: StderrLogger = StderrLogger;
 )]
 pub(super) struct Args {
     /// Input .docx file or directory containing .docx files (scanned recursively)
-    #[arg(required_unless_present = "server")]
+    #[arg(required_unless_present_any = ["server", "mcp"])]
     input: Option<PathBuf>,
+
+    /// Start the Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio for AI agents and NidoOffice workflows
+    #[arg(long, conflicts_with = "server")]
+    mcp: bool,
 
     /// Start the local loopback HTTP bridge server (127.0.0.1:17890) for Office/WPS Add-ins and the native desktop
     #[arg(long, short = 's')]
@@ -52,6 +57,34 @@ pub(super) struct Args {
     /// Target format for all supported equations (default: mathtype)
     #[arg(long, value_enum, conflicts_with = "to_omml")]
     to: Option<TargetArg>,
+
+    /// Conversion profile preset (`standard` or `nidooffice` Smart Hybrid)
+    #[arg(long, value_enum)]
+    profile: Option<ProfileArg>,
+
+    /// Also scan and convert delimited LaTeX ($...$, $$...$$, \(...\), \[...\]) in plain text paragraphs
+    #[arg(long)]
+    parse_latex: bool,
+
+    /// Disable automatic delimited LaTeX scanning when using `--profile nidooffice` / `--to nidooffice`
+    #[arg(long, conflicts_with = "parse_latex")]
+    no_parse_latex: bool,
+
+    /// Extract equations (OMML, MathType OLE, metafiles, AlternateContent) to stdout without modifying files
+    #[arg(long)]
+    extract: bool,
+
+    /// Search equations whose decoded LaTeX contains QUERY (implies `--extract`, case-insensitive)
+    #[arg(long, value_name = "QUERY")]
+    search: Option<String>,
+
+    /// Emit machine-readable JSON output on stdout
+    #[arg(long)]
+    json: bool,
+
+    /// Open the converted single `.docx` output directly in NidoOffice when finished
+    #[arg(long)]
+    open_nidooffice: bool,
 
     /// Optional font name (e.g. "Cambria Math") to apply to OMML runs when using --to-omml
     #[arg(long, value_name = "FONT")]
@@ -97,15 +130,40 @@ pub(super) enum TargetArg {
     Mathtype,
     /// Normalize MathType and legacy sources to native Word equations.
     Omml,
+    /// NidoOffice Smart Hybrid: editable native OMML for standard math, crisp MathType EMF/PNG for complex constructs.
+    #[value(alias = "hybrid")]
+    Nidooffice,
+}
+
+/// High-level conversion profile presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(super) enum ProfileArg {
+    /// Standard target behavior (`--to` / `--to-omml`).
+    Standard,
+    /// NidoOffice-optimized Smart Hybrid mode (editable OMML + complex MathType, unwraps AlternateContent).
+    Nidooffice,
 }
 
 impl Args {
-    /// Resolve the explicit target or its reverse-conversion shorthand.
+    /// Resolve the explicit target, profile preset, or reverse-conversion shorthand.
     fn target(&self) -> TargetArg {
-        if self.to_omml {
+        if self.profile == Some(ProfileArg::Nidooffice) {
+            TargetArg::Nidooffice
+        } else if self.to_omml {
             TargetArg::Omml
         } else {
             self.to.unwrap_or_default()
+        }
+    }
+
+    /// Whether delimited LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) parsing is active.
+    fn should_parse_latex(&self) -> bool {
+        if self.no_parse_latex {
+            false
+        } else if self.parse_latex {
+            true
+        } else {
+            self.target() == TargetArg::Nidooffice
         }
     }
 }
@@ -149,6 +207,13 @@ where
 
     configure_logging(args.verbose, args.quiet);
 
+    // ── MCP Mode ──────────────────────────────────────────────────────────────
+    if args.mcp {
+        let stdin = std::io::stdin();
+        let mut locked = stdin.lock();
+        return mcp::run_mcp_stdio(&mut locked, out);
+    }
+
     // ── Server Mode ───────────────────────────────────────────────────────────
     if args.server {
         let addr = format_bind_addr(&args.host, args.port);
@@ -182,6 +247,18 @@ where
                 return 1;
             }
         }
+    }
+
+    if args.extract || args.search.is_some() {
+        return run_extract(&args, out, err);
+    }
+
+    if args.target() == TargetArg::Nidooffice && args.omml_fallback {
+        let _ = writeln!(
+            err,
+            "Error: --omml-fallback (<mc:AlternateContent>) is incompatible with --profile nidooffice / --to nidooffice (NidoOffice skips AlternateContent equations)."
+        );
+        return 2;
     }
 
     run_conversion(&args, out, err)

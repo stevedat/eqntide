@@ -216,7 +216,7 @@ fn legacy_settings_migrate_background_mode_and_accent_enabled() {
 
 #[test]
 fn sanitize_batch_target_preserves_valid_indices_and_clamps_invalid_indices() {
-    for (batch_target, expected) in [(0, 0), (1, 1), (2, 0), (3, 0), (99, 0)] {
+    for (batch_target, expected) in [(0, 0), (1, 1), (2, 2), (3, 0), (99, 0)] {
         let settings = Settings {
             batch_target,
             ..Settings::default()

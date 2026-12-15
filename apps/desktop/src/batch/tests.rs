@@ -580,5 +580,8 @@ fn batch_error_report_exports_for_both_smart_targets() {
             std::fs::read_to_string(bundle_dir.join(format!("{bundle_name}.md"))).unwrap();
         assert!(markdown.contains("`broken.docx`"));
     }
-    assert_eq!(list_report_bundles(failure_reports.path()).len(), 2);
+    assert_eq!(
+        list_report_bundles(failure_reports.path()).len(),
+        TARGETS.len()
+    );
 }

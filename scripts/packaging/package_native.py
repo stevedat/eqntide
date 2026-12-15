@@ -257,10 +257,14 @@ def macos_readme_text(release_version=VERSION):
    Then open /Applications/EqnTide.app normally.
 
 3. Default Tested Office Suite — NidoOffice:
-   - Recommended formats: "To OMML" (editable native math) and
-     "To Modern MathType" (EMF or PNG preview). Both pass NidoOffice docs check
-     with 0 errors and crisp STIX Two Math rendering.
-   - Note: Keep --omml-fallback disabled when opening .docx files in NidoOffice.
+   - Recommended mode: "NidoOffice Smart" (`--profile nidooffice`) — keeps standard
+     formulas as editable native OMML, promotes complex constructs to crisp MathType
+     EMF/PNG, parses delimited LaTeX ($...$, $$...$$), and unwraps <mc:AlternateContent>.
+   - Also supports "To OMML" and "To Modern MathType" (keep --omml-fallback disabled
+     when opening .docx files in NidoOffice).
+   - Built-in MCP Server: `eqntide-cli --mcp` (pair with `nidooffice mcp`).
+   - Companion workflows:
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py --help
 
 4. Optional CLI & Local Bridge (127.0.0.1:17890):
    bash /Applications/EqnTide.app/Contents/Resources/scripts/install-macos.sh
@@ -323,6 +327,9 @@ def populate_macos_app(app_dir, binary_dir, release_version=VERSION, codesign_bu
         shutil.copy2(ROOT / "scripts/install" / script, dst_script)
         if script.endswith(".sh"):
             dst_script.chmod(0o755)
+    companion_dst = resources / "scripts" / "nidooffice_companion.py"
+    shutil.copy2(ROOT / "scripts/nidooffice/nidooffice_companion.py", companion_dst)
+    companion_dst.chmod(0o755)
 
     if codesign_bundle and sys.platform == "darwin" and shutil.which("codesign"):
         subprocess.run(
@@ -380,6 +387,12 @@ def populate(stage, binary_dir, windows):
         shutil.copy2(ROOT / "scripts/install" / script, stage / "scripts" / script)
         if script.endswith('.sh'):
             (stage / "scripts" / script).chmod(0o755)
+    shutil.copy2(
+        ROOT / "scripts/nidooffice/nidooffice_companion.py",
+        stage / "scripts" / "nidooffice_companion.py",
+    )
+    if not windows:
+        (stage / "scripts" / "nidooffice_companion.py").chmod(0o755)
     if windows:
         for script in ("install-session-addins.ps1", "launch-session-setup.vbs"):
             shutil.copy2(ROOT / "scripts/install" / script, stage / "scripts" / script)

@@ -63,12 +63,17 @@ pub mod version;
 pub mod xml;
 
 pub use docx::{
-    base64_decode, base64_encode, convert, convert_bytes, convert_bytes_to_omml,
+    base64_decode, base64_encode, convert, convert_bytes, convert_bytes_nidooffice_hybrid,
+    convert_bytes_nidooffice_hybrid_with_diagnostics, convert_bytes_to_omml,
     convert_bytes_to_omml_with, convert_bytes_to_omml_with_diagnostics, convert_bytes_with,
-    convert_bytes_with_diagnostics, convert_to_omml, convert_to_omml_with,
-    convert_to_omml_with_diagnostics, convert_with, convert_with_diagnostics, flat_opc_to_mathml,
-    mathml_to_flat_opc, ConversionSummary, EmbedMode, EquationDiagnostic, FlatOpcMode, Options,
-    PreviewFormat, ToOmmlOptions,
+    convert_bytes_with_diagnostics, convert_nidooffice_hybrid,
+    convert_nidooffice_hybrid_with_diagnostics, convert_to_omml, convert_to_omml_with,
+    convert_to_omml_with_diagnostics, convert_with, convert_with_diagnostics,
+    extract_docx_equations, extract_docx_equations_bytes, flat_opc_to_mathml, mathml_to_flat_opc,
+    needs_mathtype_for_nidooffice, nidooffice_mathtype_reason, parse_latex_in_docx,
+    parse_latex_in_docx_bytes, ConversionSummary, EmbedMode, EquationDiagnostic, ExtractOptions,
+    ExtractedEquation, FlatOpcMode, NidoOfficeOptions, NidoOfficeSummary, Options,
+    ParseLatexOptions, PreviewFormat, ToOmmlOptions,
 };
 pub use error::{Error, Result};
 pub use mathml::MathNode;

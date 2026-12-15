@@ -109,6 +109,67 @@ pub fn open_folder(path: &std::path::Path) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
+/// Opens a converted `.docx` document directly in NidoOffice when installed, falling back to the OS opener.
+pub fn open_in_nidooffice(path: &std::path::Path) -> Result<(), String> {
+    let mut candidates = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+        candidates.push(home.join(".local/bin/nidooffice"));
+    }
+    candidates.push(std::path::PathBuf::from("/usr/local/bin/nidooffice"));
+    candidates.push(std::path::PathBuf::from("/opt/homebrew/bin/nidooffice"));
+    for cli in candidates {
+        if cli.is_file() {
+            return std::process::Command::new(cli)
+                .arg("open")
+                .arg(path)
+                .spawn()
+                .map(|_| ())
+                .map_err(|err| format!("Failed launching NidoOffice: {err}"));
+        }
+    }
+    if let Ok(child) = std::process::Command::new("nidooffice")
+        .arg("open")
+        .arg(path)
+        .spawn()
+    {
+        drop(child);
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if std::path::Path::new("/Applications/NidoOffice.app").exists() {
+            return std::process::Command::new("open")
+                .args(["-a", "NidoOffice"])
+                .arg(path)
+                .spawn()
+                .map(|_| ())
+                .map_err(|err| format!("Failed opening NidoOffice.app: {err}"));
+        }
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+}
+
 fn healthy() -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(2)))

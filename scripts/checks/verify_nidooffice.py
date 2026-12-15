@@ -33,7 +33,7 @@ ROOT_RELS_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </Relationships>
 """
 
-DOCUMENT_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+DOCUMENT_XML = r"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
   <w:body>
@@ -94,6 +94,9 @@ DOCUMENT_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
           </m:nary>
         </m:oMath>
       </m:oMathPara>
+    </w:p>
+    <w:p>
+      <w:r><w:t>Inline LaTeX $E = mc^2$ and complex morphism $A \xrightarrow{f} B$.</w:t></w:r>
     </w:p>
   </w:body>
 </w:document>
@@ -165,17 +168,78 @@ def main() -> int:
         emf_out = work / "mathtype_emf.docx"
         png_out = work / "mathtype_png.docx"
         omml_out = work / "roundtrip_omml.docx"
+        hybrid_out = work / "nidooffice_hybrid.docx"
 
         run_checked([args.cli, str(source), "-o", str(emf_out), "--to", "mathtype", "--preview", "emf"])
         run_checked([args.cli, str(source), "-o", str(png_out), "--to", "mathtype", "--preview", "png"])
         run_checked([args.cli, str(png_out), "-o", str(omml_out), "--to", "omml"])
+        hybrid_proc = run_checked(
+            [args.cli, str(source), "-o", str(hybrid_out), "--profile", "nidooffice", "--json"]
+        )
+        hybrid_summary = json.loads(hybrid_proc.stdout)
+
+        # Verify built-in MCP server against the Smart Hybrid output
+        mcp_payload = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {"protocolVersion": "2025-03-26"},
+                    }
+                ),
+                json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "audit_docx_equations",
+                            "arguments": {"input_path": str(hybrid_out)},
+                        },
+                    }
+                ),
+            ]
+        ) + "\n"
+        mcp_proc = subprocess.run(
+            [args.cli, "--mcp"],
+            input=mcp_payload,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if mcp_proc.returncode != 0:
+            raise RuntimeError(f"MCP audit failed: {mcp_proc.stderr}")
+        mcp_replies = [json.loads(line) for line in mcp_proc.stdout.splitlines() if line.strip()]
+        audit_reply = next(r for r in mcp_replies if r.get("id") == 2)
+        audit_json = json.loads(audit_reply["result"]["content"][0]["text"])
+        if not audit_json.get("nidooffice_ready"):
+            raise RuntimeError(f"Smart Hybrid output was not nidooffice_ready: {audit_json}")
 
         results = [
             verify_in_nidooffice(args.nidooffice, emf_out, work / "render_emf"),
             verify_in_nidooffice(args.nidooffice, png_out, work / "render_png"),
             verify_in_nidooffice(args.nidooffice, omml_out, work / "render_omml"),
+            verify_in_nidooffice(args.nidooffice, hybrid_out, work / "render_hybrid"),
         ]
-        print(json.dumps({"status": "ok", "cli": args.cli, "nidooffice": args.nidooffice, "results": results}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "cli": args.cli,
+                    "nidooffice": args.nidooffice,
+                    "hybrid": hybrid_summary.get("nidooffice"),
+                    "mcp_audit": {
+                        "total_equations": audit_json.get("total_equations"),
+                        "nidooffice_ready": audit_json.get("nidooffice_ready"),
+                    },
+                    "results": results,
+                },
+                indent=2,
+            )
+        )
     return 0
 
 

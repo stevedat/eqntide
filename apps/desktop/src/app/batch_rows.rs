@@ -237,6 +237,16 @@ impl App {
                             self.draw_batch_output_action(ui, tokens, &out.file_dir);
                         }
                     }
+                    if let batch::BatchOutcome::Completed { output_path, .. } = &outcome {
+                        if ui::widgets::compact_button(ui, "NidoOffice")
+                            .on_hover_text(format!("Open {} in NidoOffice", output_path.display()))
+                            .clicked()
+                        {
+                            if let Err(error) = runtime::open_in_nidooffice(output_path) {
+                                self.status = error;
+                            }
+                        }
+                    }
                     if outcome.has_details() {
                         let details = ui::widgets::compact_button(ui, "Details");
                         if details.clicked() {

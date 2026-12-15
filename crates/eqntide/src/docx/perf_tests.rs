@@ -101,6 +101,7 @@ fn measure_phases(
         ole_index: 1,
         img_index: 1,
         opts: *opts,
+        only_nidooffice_complex: false,
         summary: ConversionSummary::default(),
     };
 

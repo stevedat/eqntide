@@ -41,6 +41,7 @@ pub(super) fn prepare_item(
     lookup: &PartLookup<'_>,
     rel_map: &HashMap<String, String>,
     options: Options,
+    only_nidooffice_complex: bool,
     cancel: Option<&AtomicBool>,
 ) -> Result<PreparedOutcome> {
     check_cancel(cancel)?;
@@ -125,6 +126,12 @@ pub(super) fn prepare_item(
         Err(error) => return failure(diagnostic, decode_stage, error),
     };
     check_cancel(cancel)?;
+    if only_nidooffice_complex
+        && matches!(item.kind, WorkKind::Omml)
+        && !super::super::nidooffice::needs_mathtype_for_nidooffice(&mathml)
+    {
+        return Ok(PreparedOutcome::NotAnEquation);
+    }
     if let Some(reason) = crate::mtef::check_mathtype_unsupported(&mathml) {
         return Ok(PreparedOutcome::Skipped(reason));
     }

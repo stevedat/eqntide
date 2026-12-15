@@ -8,10 +8,13 @@ A standalone, high-performance **bidirectional math equation converter and edito
 
 ## Features
 
+- **NidoOffice Smart Hybrid (`--profile nidooffice`, new in v1.13.0)**: Keeps standard formulas as editable native OMML (`<m:oMath>`), automatically promotes complex constructs (`\xrightarrow`, `\cancel`, `\boxed`, multi-accent stacks, etc.) to crisp STIX Two Math MathType EMF/PNG, scans delimited LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), and unwraps `<mc:AlternateContent>` so every formula renders cleanly in NidoOffice.
+- **Built-in MCP Server (`eqntide-cli --mcp`, new in v1.13.0)**: Zero-overhead JSON-RPC 2.0 stdio server with 7 AI tools (`convert_docx`, `parse_latex_docx`, `extract_equations`, `search_equations`, `audit_docx_equations`, `convert_equation`, `render_equation`) designed to pair directly with `nidooffice mcp`.
 - **To Modern MathType**: Converts mixed OMML, legacy `Equation.3` / `Equation.2` OLE and WMF/EMF equations, and existing MathType in one pass into modern `Equation.DSMT4` OLE objects with vector EMF (or PNG) previews using bundled STIX Two Math fonts. Existing MathType is re-typeset by default.
 - **To OMML**: Converts modern MathType and legacy OLE/WMF/EMF equations into native Word `<m:oMath>` in one pass, preserving existing OMML.
-- **Full Package & Batch Processing**: Converts `document.xml`, headers, footers, footnotes, and endnotes across single `.docx` files or entire folder trees recursively.
-- **Desktop Editor & Office Add-ins**: Lightweight visual structural equation editor with live LaTeX sync, integrated with Microsoft Word, Microsoft PowerPoint, and WPS Office (Writer and Presentation) via a local offline bridge.
+- **Equation Extraction, Search & JSON Output**: Inspect or search formulas across entire `.docx` folders (including binary MathType OLEs) with `--extract`, `--search <QUERY>`, and `--json`.
+- **Full Package & Batch Processing**: Converts `document.xml`, headers, footers, footnotes, and endnotes across single `.docx` files or entire folder trees recursively, with one-click **Open in NidoOffice** in the Desktop Batch view.
+- **Desktop Editor & Office Add-ins**: Lightweight visual structural equation editor with live LaTeX sync, integrated with NidoOffice companion scripts, Microsoft Word, Microsoft PowerPoint, and WPS Office (Writer and Presentation) via a local offline bridge.
 
 ---
 
@@ -31,9 +34,19 @@ A standalone, high-performance **bidirectional math equation converter and edito
    open /Applications/EqnTide.app
    ```
 4. **Using with NidoOffice (recommended defaults):**
-   - **To OMML** (Desktop Editor & Batch default): Editable native math in NidoOffice.
-   - **To Modern MathType** (`--preview emf` or `--preview png`): Crisp vector/raster STIX Two Math rendering in NidoOffice, Word, and WPS.
-   - **Avoid `--omml-fallback`** for NidoOffice (NidoOffice skips `<mc:AlternateContent>` equations).
+   - **NidoOffice Smart (`--profile nidooffice` / Desktop Batch "NidoOffice Smart"):** Editable OMML for standard math + crisp MathType EMF/PNG for complex constructs + automatic `$...$`/`$$...$$` LaTeX parsing + `<mc:AlternateContent>` unwrapping.
+   - **To OMML / To Modern MathType:** Fully supported (`--preview emf` or `--preview png`); keep `--omml-fallback` disabled for NidoOffice (NidoOffice skips `<mc:AlternateContent>` equations).
+   - **NidoOffice Companion Workflows** (bundled inside `EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py`):
+     ```bash
+     # Markdown with LaTeX -> NidoOffice Smart Hybrid DOCX + QA check + open
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py publish-md paper.md -o paper.docx --open
+
+     # Tracked-changes redline + equation audit + visual PNG QA
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py qa-redline orig.docx paper.docx --out-dir ./qa --annotate
+
+     # Print ready-to-paste MCP JSON config pairing `eqntide-cli --mcp` and `nidooffice mcp`
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py mcp-install
+     ```
    - Run the reproducible verification check anytime: `python3 scripts/checks/verify_nidooffice.py`.
 5. **Optional CLI symlink & background bridge (`127.0.0.1:17890`):**
    ```bash
@@ -85,6 +98,16 @@ Download and run **`eqntide-<version>-windows-x64-setup.exe`** from [GitHub Rele
 ## CLI & Library Usage
 
 ```bash
+# NidoOffice Smart Hybrid: parses $...$/$$...$$ LaTeX, keeps editable OMML, promotes complex math to MathType
+eqntide-cli paper.docx --profile nidooffice --json --open-nidooffice
+
+# Extract & search equations across .docx folders (including binary MathType OLEs)
+eqntide-cli ./papers --search "x^2" --json
+eqntide-cli paper.docx --extract --json
+
+# Start the built-in MCP stdio server (pair with `nidooffice mcp`)
+eqntide-cli --mcp
+
 # To Modern MathType (default): writes <input>_mathtype.docx or <dir>_mathtype/
 eqntide-cli input.docx
 eqntide-cli ./my_documents -o ./my_documents_mathtype
@@ -99,14 +122,21 @@ eqntide-cli --server
 
 | Flag / Option | Description |
 | --- | --- |
-| `<INPUT>` | Source `.docx` file or directory (scanned recursively). Required unless `--server` is set. |
+| `<INPUT>` | Source `.docx` file or directory (scanned recursively). Required unless `--server` or `--mcp` is set. |
 | `-o, --output <PATH>` | Output `.docx` file or directory path. |
-| `--to <mathtype\|omml>` | Smart conversion target (default: `mathtype`). |
+| `--profile <standard\|nidooffice>` | Conversion profile (`nidooffice` enables Smart Hybrid + delimited LaTeX parsing + AlternateContent unwrapping). |
+| `--to <mathtype\|omml\|nidooffice>` | Smart conversion target (`hybrid` is an alias for `nidooffice`; default: `mathtype`). |
 | `-r, --to-omml` | Shorthand for `--to omml`. |
-| `--math-font <FONT>` | Font applied to converted OMML runs (`<w:rFonts>`) for the OMML target. |
+| `--parse-latex` / `--no-parse-latex` | Scan and convert delimited LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) in plain text paragraphs (on by default for `nidooffice`). |
+| `--extract` | Extract equations (OMML, MathType OLE, metafiles, AlternateContent) without modifying files. |
+| `--search <QUERY>` | Search equations whose decoded LaTeX matches `QUERY` (implies `--extract`, normalizes spaces and single-token braces). |
+| `--json` | Emit structured machine-readable JSON on stdout. |
+| `--open-nidooffice` | Open converted single `.docx` directly in NidoOffice when finished. |
+| `--mcp` | Start the built-in MCP JSON-RPC 2.0 stdio server (`convert_docx`, `parse_latex_docx`, `extract_equations`, `search_equations`, `audit_docx_equations`, `convert_equation`, `render_equation`). |
+| `--math-font <FONT>` | Font applied to converted OMML runs (`<w:rFonts>`) for OMML / Smart Hybrid targets. |
 | `--preview <FORMAT>` | Preview image format for MathType mode: `emf` (vector, default) or `png` (raster). |
 | `--font-size <auto\|PT>` | Contextual Auto sizing (default), or a fixed equation size for both targets (`4`–`72` pt). |
-| `--omml-fallback` | Keep OMML visible via `mc:AlternateContent` with MathType stored in background. |
+| `--omml-fallback` | Keep OMML visible via `mc:AlternateContent` with MathType stored in background (incompatible with `--profile nidooffice`). |
 | `-j, --jobs <N>` | Maximum parallel worker threads (default: all CPU cores). |
 | `--error-report-dir <DIR>` | Override directory for privacy-safe error report bundles. |
 | `-s, --server` | Start local HTTP bridge (`--host 127.0.0.1`, `--port 17890`). |

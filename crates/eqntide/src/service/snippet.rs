@@ -3,6 +3,7 @@
 use super::*;
 use crate::{
     mathml_to_mtef_bytes, mathml_to_omml_xml, render_emf, render_emf_with_mtef, render_preview,
+    render_svg,
 };
 
 /// Convert a single equation snippet between supported formats (`omml`, `mathtype`,
@@ -164,10 +165,24 @@ pub fn convert_snippet(
         }
         "mathml" => Ok(math.to_xml()),
         "latex" => Ok(math.to_latex()),
-        "emf" | "emf_base64" => render_emf(&math, req.font_pt).map(|pic| base64_encode(&pic.emf)),
-        "png" | "png_base64" => {
-            render_preview(&math, req.font_pt).map(|pic| base64_encode(&pic.png))
-        }
+        "emf" | "emf_base64" => render_emf(&math, req.font_pt).map(|pic| {
+            response.width_pt = Some(pic.width_pt);
+            response.height_pt = Some(pic.height_pt);
+            response.depth_pt = Some(pic.depth_pt);
+            base64_encode(&pic.emf)
+        }),
+        "png" | "png_base64" => render_preview(&math, req.font_pt).map(|pic| {
+            response.width_pt = Some(pic.width_pt);
+            response.height_pt = Some(pic.height_pt);
+            response.depth_pt = Some(pic.depth_pt);
+            base64_encode(&pic.png)
+        }),
+        "svg" => render_svg(&math, req.font_pt).map(|pic| {
+            response.width_pt = Some(pic.width_pt);
+            response.height_pt = Some(pic.height_pt);
+            response.depth_pt = Some(pic.depth_pt);
+            pic.svg
+        }),
         other => {
             return Err(ServiceError::new(
                 ServiceErrorKind::InvalidInput,

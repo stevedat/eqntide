@@ -34,5 +34,6 @@ fn output_suffix(target: TargetArg) -> &'static str {
     match target {
         TargetArg::Omml => "omml",
         TargetArg::Mathtype => "mathtype",
+        TargetArg::Nidooffice => "nidooffice",
     }
 }

@@ -48,8 +48,11 @@ use std::{
 };
 
 /// Supported batch conversion targets as `(id, display_label)` pairs.
-pub(crate) const TARGETS: &[(&str, &str)] =
-    &[("omml", "To OMML"), ("mathtype", "To Modern MathType")];
+pub(crate) const TARGETS: &[(&str, &str)] = &[
+    ("omml", "To OMML"),
+    ("mathtype", "To Modern MathType"),
+    ("nidooffice", "NidoOffice Smart"),
+];
 
 /// Spawn a background worker thread (or subprocess outside tests) to convert `items`.
 #[allow(dead_code)]

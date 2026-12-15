@@ -77,7 +77,7 @@ pub fn convert_with_diagnostics(
     }
     let package = Package::open(input_path.as_ref())?;
     let (mut package, summary, diagnostics) =
-        convert_package_with_cancel_and_diagnostics(package, options, cancel)?;
+        convert_package_with_cancel_and_diagnostics(package, options, false, cancel)?;
     package.write_to_file_atomic(output_path.as_ref(), cancel)?;
     log::info!("Saved → {}", output_path.as_ref().display());
     Ok((summary, diagnostics))
@@ -113,12 +113,33 @@ pub fn convert_bytes_with_diagnostics(
     options: &Options,
     cancel: Option<&AtomicBool>,
 ) -> Result<(Vec<u8>, ConversionSummary, Vec<EquationDiagnostic>)> {
+    convert_bytes_filtered_with_diagnostics(input, options, false, cancel)
+}
+
+pub(super) fn convert_bytes_nidooffice_complex_with_diagnostics(
+    input: &[u8],
+    options: &Options,
+    cancel: Option<&AtomicBool>,
+) -> Result<(Vec<u8>, ConversionSummary, Vec<EquationDiagnostic>)> {
+    convert_bytes_filtered_with_diagnostics(input, options, true, cancel)
+}
+
+fn convert_bytes_filtered_with_diagnostics(
+    input: &[u8],
+    options: &Options,
+    only_nidooffice_complex: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<(Vec<u8>, ConversionSummary, Vec<EquationDiagnostic>)> {
     if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
         return Err(Error::Cancelled);
     }
     let package = Package::read(input)?;
-    let (package, summary, diagnostics) =
-        convert_package_with_cancel_and_diagnostics(package, options, cancel)?;
+    let (package, summary, diagnostics) = convert_package_with_cancel_and_diagnostics(
+        package,
+        options,
+        only_nidooffice_complex,
+        cancel,
+    )?;
     Ok((package.write()?, summary, diagnostics))
 }
 
@@ -127,6 +148,7 @@ pub fn convert_bytes_with_diagnostics(
 fn convert_package_with_cancel_and_diagnostics(
     mut package: Package,
     options: &Options,
+    only_nidooffice_complex: bool,
     cancel: Option<&AtomicBool>,
 ) -> Result<(Package, ConversionSummary, Vec<EquationDiagnostic>)> {
     if !package.contains(DOC_XML_PATH) {
@@ -156,6 +178,7 @@ fn convert_package_with_cancel_and_diagnostics(
         ole_index,
         img_index,
         opts: *options,
+        only_nidooffice_complex,
         summary: ConversionSummary::default(),
     };
 

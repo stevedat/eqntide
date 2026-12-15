@@ -3,7 +3,7 @@
 use super::App;
 use crate::{
     batch::BatchOutcome,
-    theme,
+    runtime, theme,
     ui::{modal, scroll, widgets},
 };
 use eframe::egui;
@@ -28,6 +28,7 @@ impl App {
         let outcome = entry.outcome.clone();
         let mut close = escape;
         let mut close_id = None;
+        let mut open_nido_id = None;
         let width = (ctx.content_rect().width() - 80.0).clamp(240.0, 580.0);
         let height = (ctx.content_rect().height() - 180.0).clamp(80.0, 300.0);
         let response = egui::Modal::new(modal_id)
@@ -80,23 +81,39 @@ impl App {
                     },
                 );
                 ui.add_space(theme::SPACE_MD);
-                let button = widgets::standard_button(ui, "Close");
-                close_id = Some(button.id);
-                close |= button.clicked();
+                ui.horizontal(|ui| {
+                    let button = widgets::standard_button(ui, "Close");
+                    close_id = Some(button.id);
+                    close |= button.clicked();
+                    if let BatchOutcome::Completed { output_path, .. } = &outcome {
+                        let open_btn = widgets::standard_button(ui, "Open in NidoOffice")
+                            .on_hover_text(output_path.display().to_string());
+                        open_nido_id = Some(open_btn.id);
+                        if open_btn.clicked() {
+                            if let Err(error) = runtime::open_in_nidooffice(output_path) {
+                                self.status = error;
+                            }
+                        }
+                    }
+                });
             });
         if close || response.should_close() {
             self.batch_details = None;
             modal::clear_focus_state(ctx, modal_id);
             ctx.memory_mut(|memory| memory.request_focus(return_id));
         } else {
+            let mut button_ids: Vec<egui::Id> = close_id.into_iter().collect();
+            if let Some(id) = open_nido_id {
+                button_ids.push(id);
+            }
             modal::store_focus_state(
                 ctx,
                 modal_id,
                 previous.is_none(),
                 modal::ModalFocusState {
                     layer_id: Some(response.response.layer_id),
-                    tab_ids: close_id.into_iter().collect(),
-                    button_ids: close_id.into_iter().collect(),
+                    tab_ids: button_ids.clone(),
+                    button_ids,
                     default_id: close_id,
                 },
             );

@@ -77,7 +77,8 @@ echo "=========================================================="
 # 1. Detect NidoOffice (default macOS Office suite)
 if [[ -d "/Applications/NidoOffice.app" ]] || command -v nidooffice >/dev/null 2>&1; then
   echo "[OK] NidoOffice detected (default tested suite)."
-  echo "     Recommended formats: To OMML (editable) or To Modern MathType (EMF/PNG)."
+  echo "     Recommended mode: NidoOffice Smart (--profile nidooffice) — editable OMML + crisp complex MathType + \$...\$ LaTeX parsing."
+  echo "     Built-in MCP server: eqntide-cli --mcp (pair with: nidooffice mcp)."
   echo "     Note: Keep --omml-fallback disabled when opening .docx files in NidoOffice."
 else
   echo "[INFO] NidoOffice not found at /Applications/NidoOffice.app."
@@ -152,3 +153,6 @@ fi
 
 echo ""
 echo "Done. Check bridge health anytime: curl -s http://127.0.0.1:17890/health"
+if [[ -n "${RESOURCES_DIR}" && -f "${RESOURCES_DIR}/scripts/nidooffice_companion.py" ]]; then
+  echo "NidoOffice companion suite: python3 \"${RESOURCES_DIR}/scripts/nidooffice_companion.py\" --help"
+fi

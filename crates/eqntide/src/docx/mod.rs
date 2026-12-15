@@ -33,9 +33,11 @@ mod discovery;
 mod flat_opc;
 mod font_size;
 mod job;
+mod nidooffice;
 mod ole_xml;
 mod options;
 mod package;
+mod parse_latex;
 mod pipeline;
 mod to_omml;
 
@@ -49,12 +51,19 @@ pub use flat_opc::{
 pub(crate) use flat_opc::{
     flat_opc_to_mathml_with_kind, mathml_to_flat_opc_with_metrics, FlatOpcInputKind,
 };
+pub use nidooffice::{
+    convert_bytes_nidooffice_hybrid, convert_bytes_nidooffice_hybrid_with_diagnostics,
+    convert_nidooffice_hybrid, convert_nidooffice_hybrid_with_diagnostics, extract_docx_equations,
+    extract_docx_equations_bytes, needs_mathtype_for_nidooffice, nidooffice_mathtype_reason,
+    ExtractOptions, ExtractedEquation, NidoOfficeOptions, NidoOfficeSummary,
+};
 pub use ole_xml::{make_object_run, make_ole_xml, make_reset_run, sanitize_document_baselines};
 pub use options::{
     ConversionSummary, EmbedMode, EquationDiagnostic, Options, PreviewFormat, ToOmmlOptions,
     DEFAULT_FONT_PT,
 };
 pub use package::{add_relationship, ensure_content_type, ensure_default_extension};
+pub use parse_latex::{parse_latex_in_docx, parse_latex_in_docx_bytes, ParseLatexOptions};
 pub use pipeline::{
     convert, convert_bytes, convert_bytes_with, convert_bytes_with_cancel,
     convert_bytes_with_diagnostics, convert_with, convert_with_cancel, convert_with_diagnostics,

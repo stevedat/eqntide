@@ -50,11 +50,11 @@ format_kind!(EquationFormat, "An equation input hint or requested output represe
     FlatOpc => "flat_opc", FlatOpcOmml => "flat_opc_omml",
     FlatOpcMathtype => "flat_opc_mathtype", OleBase64 => "ole_base64",
     EmfBase64 => "emf_base64", WmfBase64 => "wmf_base64", PngBase64 => "png_base64",
-    Emf => "emf", Png => "png", Mathtype => "mathtype", Picture => "picture",
+    Emf => "emf", Png => "png", Svg => "svg", Mathtype => "mathtype", Picture => "picture",
     PptxOmml => "pptx_omml",
 });
 format_kind!(DocumentTarget, "A smart document conversion target.", {
-    Omml => "omml", Mathtype => "mathtype",
+    Omml => "omml", Mathtype => "mathtype", NidoOffice => "nidooffice",
 });
 format_kind!(FlatOpcSelection, "The equation-container family selected for Flat OPC extraction.", {
     OMaths => "omaths", InlineShapes => "inline_shapes",

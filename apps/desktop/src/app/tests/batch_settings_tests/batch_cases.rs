@@ -446,11 +446,15 @@ fn batch_toolbar_groups_and_disabled_states_are_consistent() {
 fn batch_smart_targets_and_persisted_index_bounds() {
     assert_eq!(
         batch::TARGETS,
-        &[("omml", "To OMML"), ("mathtype", "To Modern MathType")]
+        &[
+            ("omml", "To OMML"),
+            ("mathtype", "To Modern MathType"),
+            ("nidooffice", "NidoOffice Smart"),
+        ]
     );
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
-    for (saved_index, expected_index) in [(0, 0), (1, 1), (2, 0), (3, 0), (99, 0)] {
+    for (saved_index, expected_index) in [(0, 0), (1, 1), (2, 2), (3, 0), (99, 0)] {
         std::fs::write(&path, format!(r#"{{"batch_target":{saved_index}}}"#)).unwrap();
         let mut app = crate::app::tests::helpers::app();
         app = app.with_settings_path(path.clone(), None);
