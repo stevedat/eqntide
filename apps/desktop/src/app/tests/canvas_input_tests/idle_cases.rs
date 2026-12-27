@@ -42,7 +42,9 @@ fn hidden_eframe_logic_delivers_background_results_and_activation_without_ui_pas
     app.latex_parsing = Some(1);
     app.draft_dirty = true;
     let math = eqntide::latex::parse_latex_to_mathml("x").unwrap();
-    app.tx.send(Event::Latex(1, Ok(math.clone()))).unwrap();
+    app.tx
+        .send(Event::Latex(1, Ok(math.clone()), None))
+        .unwrap();
     let mut input = egui::RawInput {
         focused: false,
         ..Default::default()

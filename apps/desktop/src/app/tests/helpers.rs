@@ -87,7 +87,7 @@ pub(super) fn source_request(app: &mut App, source: &str, now: Instant) -> (u64,
 }
 
 pub(super) fn parsed(app: &mut App, generation: u64, result: Result<MathNode, String>) {
-    app.tx.send(Event::Latex(generation, result)).unwrap();
+    app.tx.send(Event::Latex(generation, result, None)).unwrap();
     app.process_events(&egui::Context::default());
 }
 

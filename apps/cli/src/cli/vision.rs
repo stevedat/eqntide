@@ -234,9 +234,48 @@ fn extract_completion_text(resp: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{Shutdown, TcpListener, TcpStream};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    /// Drains an HTTP/1.1 request (headers + `Content-Length` body) completely before
+    /// responding so Windows Winsock never sends TCP RST (os error 10054) on close.
+    fn drain_http_request(stream: &mut TcpStream) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut header_end: Option<usize> = None;
+        let mut content_length: usize = 0;
+
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    raw.extend_from_slice(&buf[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let end = pos + 4;
+                            header_end = Some(end);
+                            let headers = String::from_utf8_lossy(&raw[..pos]);
+                            for line in headers.lines() {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_length = v.trim().parse().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end {
+                        if raw.len() >= end + content_length {
+                            break;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
 
     #[test]
     fn vision_ocr_retries_and_verifies_via_local_openai_endpoint() {
@@ -248,8 +287,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             for _ in 0..2 {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut buf = [0u8; 8192];
-                let _ = stream.read(&mut buf);
+                drain_http_request(&mut stream);
                 let attempt = hits_clone.fetch_add(1, Ordering::SeqCst) + 1;
                 let reply_content = if attempt == 1 {
                     r"\frac{a+b"
@@ -269,6 +307,9 @@ mod tests {
                 );
                 let _ = stream.write_all(http.as_bytes());
                 let _ = stream.flush();
+                let _ = stream.shutdown(Shutdown::Write);
+                let mut eof = [0u8; 64];
+                while matches!(stream.read(&mut eof), Ok(n) if n > 0) {}
             }
         });
 

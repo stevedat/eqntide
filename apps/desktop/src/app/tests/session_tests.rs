@@ -785,6 +785,25 @@ fn live_latex_source_blocks_invalid_commands_and_keeps_valid_style_groups() {
     }
 }
 
+#[test]
+fn incomplete_latex_delivers_error_and_mended_preview_atomically() {
+    let mut app = super::helpers::app();
+    app.load_math("<math><mi>x</mi></math>", None, None);
+    let before = app.editor.math();
+    app.latex = r"\frac{x+1".into();
+    app.mark_source_changed(Instant::now() - Duration::from_secs(1));
+    app.request_latex_parse(&egui::Context::default());
+    // Must arrive as ONE single atomic event (no race with recv_timeout).
+    let event = app.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    app.tx.send(event).unwrap();
+    app.process_events(&egui::Context::default());
+
+    assert_eq!(app.editor.math(), before);
+    assert!(app.draft_dirty);
+    assert!(app.latex_error.is_some());
+    assert!(app.preview_mended.is_some());
+}
+
 fn modal_key_event(key: egui::Key, shift: bool) -> egui::Event {
     egui::Event::Key {
         key,

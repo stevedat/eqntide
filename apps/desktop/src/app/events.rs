@@ -74,7 +74,7 @@ impl App {
                         self.status = "Standalone editing remains available. Free port 17890, then retry the bridge.".into();
                     }
                 },
-                Event::Latex(generation, result) => {
+                Event::Latex(generation, result, mended_preview) => {
                     if self.latex_parsing == Some(generation) {
                         self.latex_parsing = None;
                     }
@@ -92,16 +92,15 @@ impl App {
                             self.draft_dirty = false;
                             self.latex_error = None;
                         }
-                        Err(error) => self.latex_error = Some(error),
-                    }
-                }
-                Event::LatexMendedPreview(generation, mended) => {
-                    if generation == self.latex_generation
-                        && self.draft_dirty
-                        && self.preview_mended.as_ref() != Some(&mended)
-                    {
-                        self.preview_mended = Some(mended);
-                        self.render_key += 1;
+                        Err(error) => {
+                            self.latex_error = Some(error);
+                            if let Some(mended) = mended_preview {
+                                if self.preview_mended.as_ref() != Some(&mended) {
+                                    self.preview_mended = Some(mended);
+                                    self.render_key += 1;
+                                }
+                            }
+                        }
                     }
                 }
                 Event::VisionOcr(result) => {
@@ -545,14 +544,14 @@ impl App {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
                 let result = Self::parse_desktop_latex(&source);
-                if result.is_err() && !source.trim().is_empty() {
-                    if let Ok(mended) = eqntide::parse_latex_for_preview(&source) {
-                        if Editor::try_new(&mended).is_ok() {
-                            let _ = tx.send(Event::LatexMendedPreview(generation, mended));
-                        }
-                    }
-                }
-                let _ = tx.send(Event::Latex(generation, result));
+                let mended_preview = if result.is_err() && !source.trim().is_empty() {
+                    eqntide::parse_latex_for_preview(&source)
+                        .ok()
+                        .filter(|mended| Editor::try_new(mended).is_ok())
+                } else {
+                    None
+                };
+                let _ = tx.send(Event::Latex(generation, result, mended_preview));
             });
         }
         if let Some(deadline) = self.latex_deadline.filter(|_| self.latex_parsing.is_none()) {
