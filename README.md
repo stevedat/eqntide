@@ -8,13 +8,14 @@ A standalone, high-performance **bidirectional math equation converter and edito
 
 ## Features
 
-- **NidoOffice Smart Hybrid (`--profile nidooffice`, new in v1.13.0)**: Keeps standard formulas as editable native OMML (`<m:oMath>`), automatically promotes complex constructs (`\xrightarrow`, `\cancel`, `\boxed`, multi-accent stacks, etc.) to crisp STIX Two Math MathType EMF/PNG, scans delimited LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), and unwraps `<mc:AlternateContent>` so every formula renders cleanly in NidoOffice.
-- **Built-in MCP Server (`eqntide-cli --mcp`, new in v1.13.0)**: Zero-overhead JSON-RPC 2.0 stdio server with 7 AI tools (`convert_docx`, `parse_latex_docx`, `extract_equations`, `search_equations`, `audit_docx_equations`, `convert_equation`, `render_equation`) designed to pair directly with `nidooffice mcp`.
-- **To Modern MathType**: Converts mixed OMML, legacy `Equation.3` / `Equation.2` OLE and WMF/EMF equations, and existing MathType in one pass into modern `Equation.DSMT4` OLE objects with vector EMF (or PNG) previews using bundled STIX Two Math fonts. Existing MathType is re-typeset by default.
-- **To OMML**: Converts modern MathType and legacy OLE/WMF/EMF equations into native Word `<m:oMath>` in one pass, preserving existing OMML.
+- **NidoOffice Smart Hybrid (`--profile nidooffice`)**: Keeps standard formulas as editable native OMML (`<m:oMath>`), automatically promotes complex constructs (`\xrightarrow`, `\cancel`, `\boxed`, multi-accent stacks, etc.) to crisp STIX Two Math MathType EMF/PNG with automatic spoken accessibility alt-text (`<v:shape alt="...">`), scans delimited LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), and unwraps `<mc:AlternateContent>` so every formula renders cleanly in NidoOffice.
+- **Built-in MCP Server (`eqntide-cli --mcp`, 9 tools)**: Zero-overhead JSON-RPC 2.0 stdio server (`convert_docx`, `parse_latex_docx`, `extract_equations`, `search_equations`, `audit_docx_equations`, `convert_equation`, `render_equation`, `verify_equation`, `ocr_equation`) designed to pair directly with `nidooffice mcp`.
+- **Optional Vision OCR (`--from-image` / Desktop OCR / MCP `ocr_equation`, new in v1.14.0)**: Transcribes PNG/JPEG/WebP equation screenshots via any local or OpenAI-compatible Vision endpoint (Ollama, LM Studio, `llama-server`, etc.) with automatic compiler-verified retry through EqnTide's strict parser — keeping the core binary ~16 MB with zero bundled AI runtime bloat.
+- **Live LaTeX Auto-Mend, Autocomplete & Fuzzy Command Palette (new in v1.14.0)**: Preview-only auto-mending keeps the Desktop canvas smooth while typing incomplete LaTeX (`\frac{a+b`, `\left(x+1`, `\begin{pmatrix}...`), paired with inline `\command` autocomplete in `LaTeX source` and a `Ctrl+Shift+K` / `F1` fuzzy Command Palette across all actions and 524+ symbols.
+- **Pure-Rust Math-to-Speech Alt-Text (`--alt-text`, new in v1.14.0)**: Generates natural spoken descriptions directly from the `MathNode` AST (handling `A^T` transpose, norms, conditional probability, fractions, roots, integrals, cancel/boxed) and automatically embeds them as accessibility alt-text on MathType previews in `.docx`.
+- **To Modern MathType & To OMML**: Converts mixed OMML, legacy `Equation.3` / `Equation.2` OLE and WMF/EMF equations, and existing MathType in one pass, across single `.docx` files or entire folder trees recursively, with one-click **Open in NidoOffice** in the Desktop Batch view.
 - **Equation Extraction, Search & JSON Output**: Inspect or search formulas across entire `.docx` folders (including binary MathType OLEs) with `--extract`, `--search <QUERY>`, and `--json`.
-- **Full Package & Batch Processing**: Converts `document.xml`, headers, footers, footnotes, and endnotes across single `.docx` files or entire folder trees recursively, with one-click **Open in NidoOffice** in the Desktop Batch view.
-- **Desktop Editor & Office Add-ins**: Lightweight visual structural equation editor with live LaTeX sync, integrated with NidoOffice companion scripts, Microsoft Word, Microsoft PowerPoint, and WPS Office (Writer and Presentation) via a local offline bridge.
+- **Desktop Editor & Office Add-ins**: Lightweight visual structural equation editor with live LaTeX sync, integrated with NidoOffice companion scripts (`publish-md`, `import-tex`, `image-to-table`, `image-to-docx`, `slides-diagram`, `qa-redline`), Microsoft Word, Microsoft PowerPoint, and WPS Office via a local offline bridge.
 
 ---
 
@@ -40,6 +41,15 @@ A standalone, high-performance **bidirectional math equation converter and edito
      ```bash
      # Markdown with LaTeX -> NidoOffice Smart Hybrid DOCX + QA check + open
      python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py publish-md paper.md -o paper.docx --open
+
+     # Full .tex paper -> NidoOffice Smart Hybrid DOCX (zero TeX Live required)
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py import-tex paper.tex -o paper.docx --open
+
+     # Screenshot of table (with formulas) -> Vision HTML <table> -> NidoOffice Smart Hybrid DOCX
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py image-to-table table.png -o table.docx
+
+     # Semantic diagram JSON -> collision-free NidoOffice PPTX layout + slides audit
+     python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py slides-diagram deck.pptx --spec diagram.json --slide 0
 
      # Tracked-changes redline + equation audit + visual PNG QA
      python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py qa-redline orig.docx paper.docx --out-dir ./qa --annotate
@@ -105,8 +115,14 @@ eqntide-cli paper.docx --profile nidooffice --json --open-nidooffice
 eqntide-cli ./papers --search "x^2" --json
 eqntide-cli paper.docx --extract --json
 
-# Start the built-in MCP stdio server (pair with `nidooffice mcp`)
+# Start the built-in MCP stdio server (9 tools, pair with `nidooffice mcp`)
 eqntide-cli --mcp
+
+# Vision OCR an equation screenshot via local Ollama / LM Studio / OpenAI-compatible endpoint
+eqntide-cli --from-image formula.png --json
+
+# Generate natural spoken accessibility alt-text & verified JSON for any LaTeX formula
+eqntide-cli --alt-text "A^T x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}" --json
 
 # To Modern MathType (default): writes <input>_mathtype.docx or <dir>_mathtype/
 eqntide-cli input.docx
@@ -132,7 +148,9 @@ eqntide-cli --server
 | `--search <QUERY>` | Search equations whose decoded LaTeX matches `QUERY` (implies `--extract`, normalizes spaces and single-token braces). |
 | `--json` | Emit structured machine-readable JSON on stdout. |
 | `--open-nidooffice` | Open converted single `.docx` directly in NidoOffice when finished. |
-| `--mcp` | Start the built-in MCP JSON-RPC 2.0 stdio server (`convert_docx`, `parse_latex_docx`, `extract_equations`, `search_equations`, `audit_docx_equations`, `convert_equation`, `render_equation`). |
+| `--mcp` | Start the built-in MCP JSON-RPC 2.0 stdio server (`convert_docx`, `parse_latex_docx`, `extract_equations`, `search_equations`, `audit_docx_equations`, `convert_equation`, `render_equation`, `verify_equation`, `ocr_equation`). |
+| `--from-image <IMAGE>` | Transcribe an equation screenshot via local/OpenAI-compatible Vision endpoint (`--vision-url`, `--vision-model`, `--vision-api-key`) with automatic parser-verified retry. |
+| `--alt-text <LATEX>` | Print natural spoken accessibility alt-text (or full verified JSON with `--json`) for a LaTeX equation. |
 | `--math-font <FONT>` | Font applied to converted OMML runs (`<w:rFonts>`) for OMML / Smart Hybrid targets. |
 | `--preview <FORMAT>` | Preview image format for MathType mode: `emf` (vector, default) or `png` (raster). |
 | `--font-size <auto\|PT>` | Contextual Auto sizing (default), or a fixed equation size for both targets (`4`–`72` pt). |

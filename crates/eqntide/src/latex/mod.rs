@@ -5,11 +5,16 @@
 
 mod contracts;
 mod extensions;
+mod mend;
 mod scan;
 
 use crate::MathNode;
 
 pub use contracts::{AnalyzeLatexRequest, AnalyzeLatexResponse, LatexMatch};
+pub use mend::{
+    clean_ai_latex, mend_latex_for_preview, normalize_and_verify_latex, parse_latex_for_preview,
+    VerifiedLatex,
+};
 pub use scan::{analyze_latex, is_bare_latex, scan_delimited_latex, DEFAULT_MAX_MATCH_LEN};
 
 /// Parse a LaTeX math string into a [`MathNode`] via `latex_extensions` and `latex2mathml`.

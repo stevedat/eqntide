@@ -50,6 +50,7 @@ impl App {
             && !self.busy
             && self.pending.is_none()
             && self.matrix_dialog.is_none()
+            && self.command_palette.is_none()
             && self.shortcut_conflict.is_none()
             && self.batch_details.is_none()
             && ui.is_enabled()
@@ -96,6 +97,7 @@ impl App {
                             !self.busy
                                 && self.pending.is_none()
                                 && self.matrix_dialog.is_none()
+                                && self.command_palette.is_none()
                                 && self.shortcut_conflict.is_none()
                                 && self.batch_details.is_none(),
                             |ui| self.draw_sidebar(ui),
@@ -141,6 +143,7 @@ impl App {
                             !self.busy
                                 && self.pending.is_none()
                                 && self.matrix_dialog.is_none()
+                                && self.command_palette.is_none()
                                 && self.shortcut_conflict.is_none()
                                 && self.batch_details.is_none(),
                             |ui| self.draw_palette(ui),
@@ -170,6 +173,7 @@ impl App {
                     !self.busy
                         && self.pending.is_none()
                         && self.matrix_dialog.is_none()
+                        && self.command_palette.is_none()
                         && self.shortcut_conflict.is_none()
                         && self.batch_details.is_none(),
                     |ui| match self.tab {
@@ -274,6 +278,7 @@ impl App {
             !self.busy
                 && self.pending.is_none()
                 && self.matrix_dialog.is_none()
+                && self.command_palette.is_none()
                 && self.shortcut_conflict.is_none()
                 && self.batch_details.is_none(),
             |ui| {
@@ -403,6 +408,7 @@ impl App {
             !self.busy
                 && self.pending.is_none()
                 && self.matrix_dialog.is_none()
+                && self.command_palette.is_none()
                 && self.shortcut_conflict.is_none()
                 && self.batch_details.is_none(),
             |ui| {
@@ -572,6 +578,8 @@ impl App {
                 .on_hover_text(error);
             } else if self.tab == 0 && self.draft_dirty {
                 ui.label("Updating equation…");
+            } else if self.vision_ocr_busy {
+                ui.label("Running Vision OCR…");
             } else if self.background_importing {
                 ui.label("Importing background image…");
             } else if let Some(warning) = target_warning {

@@ -83,6 +83,7 @@ impl App {
                     }
                     match result {
                         Ok(math) => {
+                            self.preview_mended = None;
                             if self.editor.math() != math {
                                 self.editor.replace(&math);
                                 self.render_key += 1;
@@ -92,6 +93,41 @@ impl App {
                             self.latex_error = None;
                         }
                         Err(error) => self.latex_error = Some(error),
+                    }
+                }
+                Event::LatexMendedPreview(generation, mended) => {
+                    if generation == self.latex_generation
+                        && self.draft_dirty
+                        && self.preview_mended.as_ref() != Some(&mended)
+                    {
+                        self.preview_mended = Some(mended);
+                        self.render_key += 1;
+                    }
+                }
+                Event::VisionOcr(result) => {
+                    self.vision_ocr_busy = false;
+                    match result {
+                        Ok(verified) => match MathNode::parse(&verified.mathml) {
+                            Ok(math) => {
+                                self.tab = 0;
+                                self.editor.replace(&math);
+                                self.preview_mended = None;
+                                self.mark_canvas_changed();
+                                self.status = format!(
+                                    "Vision OCR verified ({}): {}",
+                                    verified.nidooffice_recommended, verified.alt_text
+                                );
+                            }
+                            Err(err) => {
+                                self.status = format!("Vision OCR MathML load failed: {err}");
+                            }
+                        },
+                        Err(err) if err == "cancelled" => {
+                            self.status.clear();
+                        }
+                        Err(err) => {
+                            self.status = err;
+                        }
                     }
                 }
                 Event::Render(key, result) => {
@@ -509,6 +545,13 @@ impl App {
             let tx = self.tx.clone();
             std::thread::spawn(move || {
                 let result = Self::parse_desktop_latex(&source);
+                if result.is_err() && !source.trim().is_empty() {
+                    if let Ok(mended) = eqntide::parse_latex_for_preview(&source) {
+                        if Editor::try_new(&mended).is_ok() {
+                            let _ = tx.send(Event::LatexMendedPreview(generation, mended));
+                        }
+                    }
+                }
                 let _ = tx.send(Event::Latex(generation, result));
             });
         }
@@ -533,6 +576,7 @@ impl App {
     pub(super) fn mark_canvas_changed(&mut self) {
         self.render_key += 1;
         self.latex = self.editor.math().to_latex();
+        self.preview_mended = None;
         self.draft_dirty = false;
         self.latex_generation += 1;
         self.latex_deadline = None;
@@ -607,7 +651,10 @@ impl App {
         self.requested_key = self.render_key;
         let key = self.render_key;
         let font = CANVAS_FONT_PT;
-        let mut math = self.editor.math();
+        let mut math = self
+            .preview_mended
+            .clone()
+            .unwrap_or_else(|| self.editor.math());
         fn inject_placeholders(node: &mut MathNode) {
             if eqntide_editor::is_opaque_tag(&node.tag) {
                 node.text = format!("[{}]", node.tag);

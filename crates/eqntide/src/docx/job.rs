@@ -128,6 +128,7 @@ impl Job {
                         ole_bin,
                         preview,
                         fallback,
+                        alt_text,
                         rids,
                     } => {
                         let shape_id = allocate_shape_id(&mut shape_ids, &mut next_shape_index);
@@ -137,6 +138,7 @@ impl Job {
                             ole_bin,
                             preview,
                             fallback.as_deref(),
+                            alt_text.as_deref(),
                         )?;
                         replacements.insert(item.target_path.clone());
                         retired.extend(rids);
@@ -176,6 +178,7 @@ impl Job {
         ole_bin: Vec<u8>,
         preview: Option<Picture>,
         omath_fallback: Option<&Element>,
+        alt_text: Option<&str>,
     ) -> Result<()> {
         // 5. Store the .bin in the docx embeddings
         while self
@@ -220,7 +223,7 @@ impl Job {
                 );
                 ensure_default_extension(&mut self.ct_root, picture.ext, picture.content_type);
                 let obj_id = new_object_id();
-                make_object_run(
+                make_object_run_with_alt(
                     &rel_id,
                     &img_rid,
                     shape_id,
@@ -228,6 +231,7 @@ impl Job {
                     picture.width_pt,
                     picture.height_pt,
                     picture.depth_pt,
+                    alt_text,
                 )
             }
             None => {

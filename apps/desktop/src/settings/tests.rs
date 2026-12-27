@@ -63,8 +63,13 @@ fn sanitize_clamps_values_and_falls_back_safely() {
         batch_target: 99,
         batch_overwrite: true,
         error_report_dir: Some("  relative/error-reports  ".into()),
+        vision_url: Some("ftp://invalid-scheme".into()),
+        vision_model: Some("   ".into()),
     }
     .sanitized();
+
+    assert_eq!(raw.vision_url, None);
+    assert_eq!(raw.vision_model, None);
 
     assert_eq!(raw.zoom, *ZOOM_RANGE.end());
     assert_eq!(raw.theme, ThemeMode::Dark);
@@ -261,6 +266,8 @@ fn atomic_round_trip_saves_and_reloads_all_fields() {
                 .to_string_lossy()
                 .into_owned(),
         ),
+        vision_url: Some("http://127.0.0.1:11434/v1/chat/completions".into()),
+        vision_model: Some("qwen2.5vl:7b".into()),
     };
     original.save_to_path(&path).unwrap();
 
@@ -821,6 +828,8 @@ fn schema_covers_every_serialized_settings_field() {
         batch_font_pt: Some(14.5),
         palette_shortcuts: BTreeMap::from([(r"\frac{#?}{#?}".into(), Some("Ctrl+Shift+F".into()))]),
         error_report_dir: Some(dir.path().join("reports").to_string_lossy().into_owned()),
+        vision_url: Some("http://127.0.0.1:11434/v1/chat/completions".into()),
+        vision_model: Some("qwen2.5vl:7b".into()),
         ..Settings::default()
     };
 

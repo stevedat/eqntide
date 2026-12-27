@@ -373,6 +373,109 @@ impl App {
                     .inner
             });
         if frame_resp.inner.changed() {
+            self.latex_ac_dismissed_prefix = None;
+            self.latex_ac_selected = 0;
+            self.mark_source_changed(Instant::now());
+        }
+        self.draw_latex_source_autocomplete(ui, latex_id, frame_resp.response.rect);
+    }
+
+    /// Floating `\command` autocomplete popover anchored above `LaTeX source` while typing a command.
+    fn draw_latex_source_autocomplete(
+        &mut self,
+        ui: &mut egui::Ui,
+        latex_id: egui::Id,
+        panel_rect: Rect,
+    ) {
+        if !ui.is_enabled() || !ui.memory(|mem| mem.has_focus(latex_id)) {
+            return;
+        }
+        let cursor_char = egui::TextEdit::load_state(ui.ctx(), latex_id)
+            .and_then(|state| state.cursor.char_range())
+            .map(|range| range.primary.index);
+        let Some(cursor_idx) = cursor_char else {
+            return;
+        };
+        let Some((cmd_start_byte, cmd_end_byte, prefix)) =
+            active_latex_backslash_prefix(&self.latex, cursor_idx.into())
+        else {
+            self.latex_ac_dismissed_prefix = None;
+            return;
+        };
+        if self.latex_ac_dismissed_prefix.as_deref() == Some(prefix.as_str()) {
+            return;
+        }
+        let mut suggestions = crate::commands::suggestions(&prefix);
+        suggestions.retain(|cmd| cmd.name != prefix);
+        suggestions.truncate(6);
+        if suggestions.is_empty() {
+            return;
+        }
+        self.latex_ac_selected = self.latex_ac_selected.min(suggestions.len() - 1);
+
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.latex_ac_dismissed_prefix = Some(prefix);
+            return;
+        }
+        let mut accepted: Option<crate::commands::Command> = None;
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Tab)) {
+            accepted = suggestions.get(self.latex_ac_selected).copied();
+        }
+
+        let tokens = self.theme_tokens(ui);
+        let popup_width = 270.0_f32.min(panel_rect.width());
+        let popup_height = (suggestions.len() as f32 * 24.0 + 12.0).min(170.0);
+        let popup_pos = egui::pos2(
+            panel_rect.left() + 8.0,
+            (panel_rect.top() - popup_height - 4.0).max(8.0),
+        );
+        egui::Area::new(egui::Id::unique("latex-source-autocomplete"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(popup_pos)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style())
+                    .fill(tokens.panel_bg)
+                    .stroke(Stroke::new(1.0, tokens.border))
+                    .corner_radius(theme::CONTROL_CORNER_RADIUS)
+                    .show(ui, |ui| {
+                        ui.set_width(popup_width);
+                        for (idx, cmd) in suggestions.iter().enumerate() {
+                            let selected = idx == self.latex_ac_selected;
+                            let resp = ui.add_sized(
+                                Vec2::new(popup_width, 22.0),
+                                egui::Button::new(
+                                    egui::RichText::new(format!(
+                                        "\\{}  —  {}",
+                                        cmd.name, cmd.label
+                                    ))
+                                    .small(),
+                                )
+                                .selected(selected)
+                                .frame_when_inactive(selected),
+                            );
+                            if resp.clicked() {
+                                accepted = Some(*cmd);
+                            }
+                        }
+                    });
+            });
+
+        if let Some(cmd) = accepted {
+            let (snippet, caret_rel_chars) = latex_completion_snippet(cmd);
+            self.latex
+                .replace_range(cmd_start_byte..cmd_end_byte, &snippet);
+            let new_cursor_chars = self.latex[..cmd_start_byte].chars().count() + caret_rel_chars;
+            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), latex_id) {
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::one(
+                        egui::text::CCursor::new(new_cursor_chars),
+                    )));
+                state.store(ui.ctx(), latex_id);
+            }
+            ui.memory_mut(|mem| mem.request_focus(latex_id));
+            self.latex_ac_selected = 0;
+            self.latex_ac_dismissed_prefix = None;
             self.mark_source_changed(Instant::now());
         }
     }
@@ -417,6 +520,54 @@ impl App {
             Stroke::new(stroke_w, pal.placeholder_stroke),
         );
     }
+}
+
+/// Extract an active `\<2+ letters>` command prefix directly preceding `cursor_char`.
+pub(in crate::app) fn active_latex_backslash_prefix(
+    source: &str,
+    cursor_char: usize,
+) -> Option<(usize, usize, String)> {
+    let end_byte = source
+        .char_indices()
+        .nth(cursor_char)
+        .map_or(source.len(), |(idx, _)| idx);
+    let before = &source[..end_byte];
+    let bytes = before.as_bytes();
+    let mut start = bytes.len();
+    while start > 0 && bytes[start - 1].is_ascii_alphabetic() {
+        start -= 1;
+    }
+    let word_len = bytes.len() - start;
+    if word_len < 2 || start == 0 || bytes[start - 1] != b'\\' {
+        return None;
+    }
+    // Ignore escaped double backslashes (`\\alpha`).
+    let mut bs = 0usize;
+    let mut j = start - 1;
+    while j > 0 && bytes[j - 1] == b'\\' {
+        bs += 1;
+        j -= 1;
+    }
+    if !bs.is_multiple_of(2) {
+        return None;
+    }
+    Some((start - 1, end_byte, before[start..].to_owned()))
+}
+
+/// Convert a catalog template entry into a clean LaTeX snippet and relative cursor offset.
+fn latex_completion_snippet(cmd: crate::commands::Command) -> (String, usize) {
+    let cleaned = cmd.source.replace("#?", "");
+    if cleaned.starts_with('\\') {
+        if let Some(first_empty_brace) = cleaned.find("{}") {
+            let cursor_chars = cleaned[..first_empty_brace + 1].chars().count();
+            return (cleaned, cursor_chars);
+        }
+        let len = cleaned.chars().count();
+        return (cleaned, len);
+    }
+    let fallback = format!("\\{}", cmd.name);
+    let len = fallback.chars().count();
+    (fallback, len)
 }
 
 fn paint_symmetric_dashed_rounded_rect(
@@ -585,5 +736,21 @@ fn emit_loop_dash_span(
         let pt_a = loop_pts[idx].lerp(loop_pts[idx + 1], ratio_a);
         let pt_b = loop_pts[idx].lerp(loop_pts[idx + 1], ratio_b);
         painter.line_segment([pt_a, pt_b], stroke);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn latex_source_prefix_detector_handles_commands_and_escapes() {
+        assert_eq!(
+            active_latex_backslash_prefix(r"x + \fra", 8),
+            Some((4, 8, "fra".to_owned()))
+        );
+        assert_eq!(active_latex_backslash_prefix(r"x + \\fra", 9), None);
+        assert_eq!(active_latex_backslash_prefix(r"\f", 2), None);
+        assert_eq!(active_latex_backslash_prefix("alpha beta", 5), None);
     }
 }

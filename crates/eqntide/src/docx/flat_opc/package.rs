@@ -72,7 +72,8 @@ pub(crate) fn mathml_to_flat_opc_with_metrics(
             height_pt = Some(emf_pic.height_pt);
             depth_pt = Some(emf_pic.depth_pt);
 
-            let obj_run = make_object_run(
+            let spoken_alt = crate::docx::mathml_to_alt_text(math);
+            let obj_run = crate::docx::make_object_run_with_alt(
                 &ole_rid,
                 &img_rid,
                 &names.shape_id,
@@ -80,6 +81,7 @@ pub(crate) fn mathml_to_flat_opc_with_metrics(
                 emf_pic.width_pt,
                 emf_pic.height_pt,
                 emf_pic.depth_pt,
+                (!spoken_alt.is_empty()).then_some(spoken_alt.as_str()),
             );
             let doc_el = build_document_xml(mode, obj_run);
             pkg.push(make_xml_part("/word/document.xml", CT_DOCUMENT, doc_el));

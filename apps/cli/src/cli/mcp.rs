@@ -12,12 +12,19 @@ use std::path::{Path, PathBuf};
 use eqntide::docx::{
     collect_docx_files_recursive, convert_nidooffice_hybrid_with_diagnostics,
     convert_to_omml_with_diagnostics, convert_with_diagnostics, extract_docx_equations,
-    nidooffice_mathtype_reason, parse_latex_in_docx, EmbedMode, ExtractOptions, NidoOfficeOptions,
-    Options, ParseLatexOptions, PreviewFormat, ToOmmlOptions,
+    mathml_to_alt_text, nidooffice_mathtype_reason, parse_latex_in_docx, EmbedMode, ExtractOptions,
+    NidoOfficeOptions, Options, ParseLatexOptions, PreviewFormat, ToOmmlOptions,
 };
 use eqntide::service::{convert_snippet, decode_input_to_mathml, ConvertSnippetRequest};
-use eqntide::{render_emf, render_preview, render_svg};
+use eqntide::{
+    base64_decode, mend_latex_for_preview, normalize_and_verify_latex, render_emf, render_preview,
+    render_svg,
+};
 use serde_json::{json, Value};
+
+use super::vision::{
+    detect_image_mime, ocr_equation_from_bytes, ocr_equation_from_file, VisionConfig,
+};
 
 const SUPPORTED_PROTOCOLS: &[&str] = &["2025-03-26", "2024-11-05"];
 
@@ -263,6 +270,31 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["data", "output_path"]
             }
+        },
+        {
+            "name": "verify_equation",
+            "description": "Clean AI/OCR LaTeX (strips markdown fences, outer delimiters, \\tag, normalizes align/gather environments), verify strictly with EqnTide, and return canonical LaTeX, MathML, OMML, spoken accessibility alt-text, and NidoOffice compatibility recommendation. On parse error, returns a mended preview hint.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "latex": { "type": "string", "description": "Raw or AI-generated LaTeX equation string" }
+                },
+                "required": ["latex"]
+            }
+        },
+        {
+            "name": "ocr_equation",
+            "description": "Transcribe an equation image (PNG/JPEG/WebP file path or base64) via a local/OpenAI-compatible Vision endpoint (Ollama, LM Studio, llama-server, etc.) and automatically verify & retry through EqnTide's LaTeX parser, returning verified LaTeX, OMML, MathML, alt-text, and NidoOffice recommendation.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "image_path": { "type": "string", "description": "Absolute path to PNG/JPEG/WebP equation image" },
+                    "image_base64": { "type": "string", "description": "Alternative base64-encoded image bytes" },
+                    "vision_url": { "type": "string", "description": "Optional OpenAI-compatible Vision endpoint URL (defaults to $EQNTIDE_VISION_URL or http://127.0.0.1:11434/v1/chat/completions)" },
+                    "vision_model": { "type": "string", "description": "Optional Vision model name (defaults to $EQNTIDE_VISION_MODEL or qwen2.5vl:7b)" },
+                    "api_key": { "type": "string", "description": "Optional Bearer API key (defaults to $EQNTIDE_VISION_API_KEY)" }
+                }
+            }
         }
     ])
 }
@@ -317,6 +349,8 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "audit_docx_equations" => tool_audit_docx_equations(args),
         "convert_equation" => tool_convert_equation(args),
         "render_equation" => tool_render_equation(args),
+        "verify_equation" => tool_verify_equation(args),
+        "ocr_equation" => tool_ocr_equation(args),
         other => Err(format!("unknown tool '{other}'")),
     }
 }
@@ -719,12 +753,63 @@ fn tool_convert_equation(args: &Value) -> Result<Value, String> {
         "result": resp.result,
         "latex": resp.latex.unwrap_or_else(|| math.to_latex()),
         "mathml": resp.mathml.unwrap_or_else(|| math.to_xml()),
+        "alt_text": mathml_to_alt_text(&math),
         "width_pt": resp.width_pt,
         "height_pt": resp.height_pt,
         "depth_pt": resp.depth_pt,
         "nidooffice_recommended": if nido_reason.is_some() { "mathtype" } else { "omml" },
         "nidooffice_reason": nido_reason,
     }))
+}
+
+fn tool_verify_equation(args: &Value) -> Result<Value, String> {
+    let raw = req_str(args, "latex")?;
+    match normalize_and_verify_latex(raw) {
+        Ok(verified) => Ok(json!({
+            "valid": true,
+            "verified": verified,
+        })),
+        Err(error) => {
+            let mended = mend_latex_for_preview(raw).into_owned();
+            Ok(json!({
+                "valid": false,
+                "error": error,
+                "mended_preview": mended,
+            }))
+        }
+    }
+}
+
+fn tool_ocr_equation(args: &Value) -> Result<Value, String> {
+    let cfg = VisionConfig::resolve(
+        args.get("vision_url").and_then(Value::as_str),
+        args.get("vision_model").and_then(Value::as_str),
+        args.get("api_key").and_then(Value::as_str),
+    );
+    let result = if let Some(path) = args
+        .get("image_path")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        ocr_equation_from_file(Path::new(path), &cfg)?
+    } else if let Some(b64) = args
+        .get("image_base64")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        let cleaned = b64
+            .split_once("base64,")
+            .map(|(_, rest)| rest)
+            .unwrap_or(b64)
+            .trim();
+        let bytes =
+            base64_decode(cleaned).ok_or_else(|| "image_base64 is not valid base64".to_owned())?;
+        let mime = detect_image_mime(&bytes, None)?;
+        ocr_equation_from_bytes(&bytes, mime, &cfg)?
+    } else {
+        return Err("provide either 'image_path' or 'image_base64'".into());
+    };
+    serde_json::to_value(result).map_err(|e| e.to_string())
 }
 
 fn tool_render_equation(args: &Value) -> Result<Value, String> {
@@ -863,16 +948,21 @@ mod tests {
                 "name": "search_equations",
                 "arguments": {"path": dir.path().display().to_string(), "query": "x^2"}
             }}),
+            json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
+                "name": "verify_equation",
+                "arguments": {"latex": "```latex\n$$A^T x = b$$\n```"}
+            }}),
         ]);
 
-        assert_eq!(replies.len(), 8);
+        assert_eq!(replies.len(), 9);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(replies[1]["result"]["tools"].as_array().unwrap().len(), 9);
 
         let conv_text = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
         let conv_json: Value = serde_json::from_str(conv_text).unwrap();
         assert!(conv_json["result"].as_str().unwrap().contains("<svg"));
         assert_eq!(conv_json["nidooffice_recommended"], "omml");
+        assert!(conv_json["alt_text"].as_str().unwrap().contains("over"));
 
         assert!(out_svg.is_file() && std::fs::metadata(&out_svg).unwrap().len() > 100);
         assert!(out_png.is_file() && std::fs::metadata(&out_png).unwrap().len() > 100);
@@ -885,5 +975,13 @@ mod tests {
         let search_text = replies[7]["result"]["content"][0]["text"].as_str().unwrap();
         let search_json: Value = serde_json::from_str(search_text).unwrap();
         assert!(search_json["match_count"].as_u64().unwrap() >= 1);
+
+        let verify_text = replies[8]["result"]["content"][0]["text"].as_str().unwrap();
+        let verify_json: Value = serde_json::from_str(verify_text).unwrap();
+        assert_eq!(verify_json["valid"], true);
+        assert!(verify_json["verified"]["alt_text"]
+            .as_str()
+            .unwrap()
+            .contains("A transpose"));
     }
 }

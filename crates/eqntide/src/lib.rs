@@ -69,13 +69,17 @@ pub use docx::{
     convert_bytes_with_diagnostics, convert_nidooffice_hybrid,
     convert_nidooffice_hybrid_with_diagnostics, convert_to_omml, convert_to_omml_with,
     convert_to_omml_with_diagnostics, convert_with, convert_with_diagnostics,
-    extract_docx_equations, extract_docx_equations_bytes, flat_opc_to_mathml, mathml_to_flat_opc,
-    needs_mathtype_for_nidooffice, nidooffice_mathtype_reason, parse_latex_in_docx,
-    parse_latex_in_docx_bytes, ConversionSummary, EmbedMode, EquationDiagnostic, ExtractOptions,
-    ExtractedEquation, FlatOpcMode, NidoOfficeOptions, NidoOfficeSummary, Options,
-    ParseLatexOptions, PreviewFormat, ToOmmlOptions,
+    extract_docx_equations, extract_docx_equations_bytes, flat_opc_to_mathml, mathml_to_alt_text,
+    mathml_to_flat_opc, needs_mathtype_for_nidooffice, nidooffice_mathtype_reason,
+    parse_latex_in_docx, parse_latex_in_docx_bytes, ConversionSummary, EmbedMode,
+    EquationDiagnostic, ExtractOptions, ExtractedEquation, FlatOpcMode, NidoOfficeOptions,
+    NidoOfficeSummary, Options, ParseLatexOptions, PreviewFormat, ToOmmlOptions,
 };
 pub use error::{Error, Result};
+pub use latex::{
+    clean_ai_latex, mend_latex_for_preview, normalize_and_verify_latex, parse_latex_for_preview,
+    VerifiedLatex,
+};
 pub use mathml::MathNode;
 pub use mathml_to_latex::mathml_to_latex;
 pub use mtef::decode::{mtef_to_mathml, ole_to_mathml};

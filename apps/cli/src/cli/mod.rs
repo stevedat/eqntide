@@ -11,10 +11,12 @@ mod conversion;
 mod dispatch;
 mod mcp;
 mod paths;
+mod vision;
 
 use conversion::{convert_single_file_with_diagnostics, SingleConversionResult};
 use dispatch::{run_conversion, run_extract};
 use paths::{collect_docx_files_recursive, default_dir_output, default_file_output, is_docx_file};
+use vision::{ocr_equation_from_file, VisionConfig};
 
 static LOGGER: StderrLogger = StderrLogger;
 
@@ -27,12 +29,32 @@ static LOGGER: StderrLogger = StderrLogger;
 )]
 pub(super) struct Args {
     /// Input .docx file or directory containing .docx files (scanned recursively)
-    #[arg(required_unless_present_any = ["server", "mcp"])]
+    #[arg(required_unless_present_any = ["server", "mcp", "from_image", "alt_text"])]
     input: Option<PathBuf>,
 
     /// Start the Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio for AI agents and NidoOffice workflows
     #[arg(long, conflicts_with = "server")]
     mcp: bool,
+
+    /// Transcribe an equation image (PNG/JPEG/WebP) via a local/OpenAI-compatible Vision endpoint and verify with EqnTide
+    #[arg(long, value_name = "IMAGE", conflicts_with_all = ["server", "mcp"])]
+    from_image: Option<PathBuf>,
+
+    /// OpenAI-compatible Vision chat completions URL (default: $EQNTIDE_VISION_URL or http://127.0.0.1:11434/v1/chat/completions)
+    #[arg(long, value_name = "URL")]
+    vision_url: Option<String>,
+
+    /// Vision model name for --from-image (default: $EQNTIDE_VISION_MODEL or qwen2.5vl:7b)
+    #[arg(long, value_name = "MODEL")]
+    vision_model: Option<String>,
+
+    /// Optional API key for --from-image (default: $EQNTIDE_VISION_API_KEY)
+    #[arg(long, value_name = "KEY")]
+    vision_api_key: Option<String>,
+
+    /// Print natural accessibility spoken alt-text (and verified JSON with --json) for a LaTeX equation
+    #[arg(long, value_name = "LATEX", conflicts_with_all = ["server", "mcp", "from_image"])]
+    alt_text: Option<String>,
 
     /// Start the local loopback HTTP bridge server (127.0.0.1:17890) for Office/WPS Add-ins and the native desktop
     #[arg(long, short = 's')]
@@ -212,6 +234,55 @@ where
         let stdin = std::io::stdin();
         let mut locked = stdin.lock();
         return mcp::run_mcp_stdio(&mut locked, out);
+    }
+
+    // ── Alt-Text / Verify Mode ───────────────────────────────────────────────
+    if let Some(ref latex) = args.alt_text {
+        match eqntide::normalize_and_verify_latex(latex) {
+            Ok(verified) => {
+                if args.json {
+                    let _ = writeln!(
+                        out,
+                        "{}",
+                        serde_json::to_string_pretty(&verified).unwrap_or_default()
+                    );
+                } else {
+                    let _ = writeln!(out, "{}", verified.alt_text);
+                }
+                return 0;
+            }
+            Err(error) => {
+                let _ = writeln!(err, "Error: {error}");
+                return 1;
+            }
+        }
+    }
+
+    // ── Vision Image-to-Equation OCR Mode ────────────────────────────────────
+    if let Some(ref image_path) = args.from_image {
+        let cfg = VisionConfig::resolve(
+            args.vision_url.as_deref(),
+            args.vision_model.as_deref(),
+            args.vision_api_key.as_deref(),
+        );
+        match ocr_equation_from_file(image_path, &cfg) {
+            Ok(result) => {
+                if args.json {
+                    let _ = writeln!(
+                        out,
+                        "{}",
+                        serde_json::to_string_pretty(&result).unwrap_or_default()
+                    );
+                } else {
+                    let _ = writeln!(out, "{}", result.verified.latex);
+                }
+                return 0;
+            }
+            Err(error) => {
+                let _ = writeln!(err, "Error: {error}");
+                return 1;
+            }
+        }
     }
 
     // ── Server Mode ───────────────────────────────────────────────────────────

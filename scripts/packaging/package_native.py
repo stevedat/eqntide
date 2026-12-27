@@ -259,11 +259,12 @@ def macos_readme_text(release_version=VERSION):
 3. Default Tested Office Suite — NidoOffice:
    - Recommended mode: "NidoOffice Smart" (`--profile nidooffice`) — keeps standard
      formulas as editable native OMML, promotes complex constructs to crisp MathType
-     EMF/PNG, parses delimited LaTeX ($...$, $$...$$), and unwraps <mc:AlternateContent>.
-   - Also supports "To OMML" and "To Modern MathType" (keep --omml-fallback disabled
-     when opening .docx files in NidoOffice).
-   - Built-in MCP Server: `eqntide-cli --mcp` (pair with `nidooffice mcp`).
-   - Companion workflows:
+     EMF/PNG with automatic spoken alt-text, parses delimited LaTeX ($...$, $$...$$),
+     and unwraps <mc:AlternateContent>.
+   - Desktop shortcuts: press Ctrl+Shift+K (Cmd+Shift+K) or F1 for the fuzzy Command
+     Palette (524+ symbols, Copy Alt-Text, Vision OCR from Image).
+   - Built-in MCP Server: `eqntide-cli --mcp` (9 tools; pair with `nidooffice mcp`).
+   - Companion workflows (publish-md, import-tex, image-to-table, slides-diagram, qa-redline):
      python3 /Applications/EqnTide.app/Contents/Resources/scripts/nidooffice_companion.py --help
 
 4. Optional CLI & Local Bridge (127.0.0.1:17890):

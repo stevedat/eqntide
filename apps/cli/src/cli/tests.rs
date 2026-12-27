@@ -909,4 +909,20 @@ fn nidooffice_profile_parse_latex_extract_and_search_cli() {
     );
     assert_eq!(code, 2);
     assert!(String::from_utf8_lossy(&err).contains("incompatible"));
+
+    // 5. --alt-text emits natural spoken accessibility text and verified JSON
+    out.clear();
+    err.clear();
+    let code = run_with_io(
+        ["eqntide-cli", "--alt-text", r"A^T x", "--json"],
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0, "stderr: {}", String::from_utf8_lossy(&err));
+    let alt_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(alt_json["alt_text"]
+        .as_str()
+        .unwrap()
+        .contains("A transpose"));
+    assert_eq!(alt_json["omml_supported"], true);
 }

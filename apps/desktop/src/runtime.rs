@@ -170,6 +170,144 @@ pub fn open_in_nidooffice(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Default local Ollama OpenAI-compatible Vision chat completions endpoint.
+pub const DEFAULT_VISION_URL: &str = "http://127.0.0.1:11434/v1/chat/completions";
+/// Default Vision model identifier used when neither settings nor env specify one.
+pub const DEFAULT_VISION_MODEL: &str = "qwen2.5vl:7b";
+
+/// Sends an equation image to a configured local/OpenAI-compatible Vision endpoint and
+/// verifies the resulting LaTeX via EqnTide's strict parser (with 1 compiler-verified retry).
+pub fn ocr_equation_from_image(
+    path: &std::path::Path,
+    endpoint_override: Option<&str>,
+    model_override: Option<&str>,
+) -> Result<eqntide::VerifiedLatex, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|err| format!("Failed reading image '{}': {err}", path.display()))?;
+    if bytes.is_empty() {
+        return Err("Selected image file is empty".into());
+    }
+    let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return Err("Unsupported image format (use PNG, JPEG, or WebP)".into());
+    };
+    let endpoint = endpoint_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            std::env::var("EQNTIDE_VISION_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or_else(|| DEFAULT_VISION_URL.to_owned());
+    let model = model_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            std::env::var("EQNTIDE_VISION_MODEL")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_owned());
+    let api_key = std::env::var("EQNTIDE_VISION_API_KEY")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+
+    let data_uri = format!("data:{mime};base64,{}", eqntide::base64_encode(&bytes));
+    let system_prompt = "Transcribe the mathematical formula in the image into pure LaTeX. \
+        Return ONLY the LaTeX expression with no markdown fences, no $ delimiters, \
+        no explanation, and no equation numbers. Use \\begin{aligned} for multi-line formulas.";
+    let user_content = serde_json::json!([
+        { "type": "text", "text": "Transcribe this equation to LaTeX." },
+        { "type": "image_url", "image_url": { "url": data_uri } }
+    ]);
+
+    let first_reply = post_vision_messages(
+        &endpoint,
+        &model,
+        api_key.as_deref(),
+        &[
+            serde_json::json!({ "role": "system", "content": system_prompt }),
+            serde_json::json!({ "role": "user", "content": user_content.clone() }),
+        ],
+    )?;
+    match eqntide::normalize_and_verify_latex(&first_reply) {
+        Ok(verified) => Ok(verified),
+        Err(first_err) => {
+            let second_reply = post_vision_messages(
+                &endpoint,
+                &model,
+                api_key.as_deref(),
+                &[
+                    serde_json::json!({ "role": "system", "content": system_prompt }),
+                    serde_json::json!({ "role": "user", "content": user_content }),
+                    serde_json::json!({ "role": "assistant", "content": first_reply }),
+                    serde_json::json!({
+                        "role": "user",
+                        "content": format!(
+                            "That LaTeX failed EqnTide verification with error: {first_err}. \
+                             Return ONLY corrected, balanced LaTeX for the formula."
+                        )
+                    }),
+                ],
+            )?;
+            eqntide::normalize_and_verify_latex(&second_reply)
+                .map_err(|err| format!("Vision OCR output failed verification: {err}"))
+        }
+    }
+}
+
+fn post_vision_messages(
+    endpoint: &str,
+    model: &str,
+    api_key: Option<&str>,
+    messages: &[serde_json::Value],
+) -> Result<String, String> {
+    let client: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(60)))
+        .build()
+        .into();
+    let payload = serde_json::json!({
+        "model": model,
+        "temperature": 0.0,
+        "max_tokens": 512,
+        "messages": messages,
+    });
+    let mut req = client.post(endpoint);
+    if let Some(key) = api_key {
+        req = req.header("Authorization", &format!("Bearer {key}"));
+    }
+    let resp: serde_json::Value = req
+        .send_json(&payload)
+        .map_err(|err| format!("Vision endpoint '{endpoint}' unreachable: {err}"))?
+        .body_mut()
+        .read_json()
+        .map_err(|err| format!("Invalid Vision JSON response: {err}"))?;
+    let content = resp
+        .pointer("/choices/0/message/content")
+        .ok_or_else(|| "Vision response missing assistant content".to_owned())?;
+    if let Some(text) = content.as_str() {
+        return Ok(text.trim().to_owned());
+    }
+    if let Some(parts) = content.as_array() {
+        let joined: Vec<&str> = parts
+            .iter()
+            .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
+            .collect();
+        if !joined.is_empty() {
+            return Ok(joined.join("\n").trim().to_owned());
+        }
+    }
+    Err("Vision response contained empty text".into())
+}
+
 fn healthy() -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(2)))

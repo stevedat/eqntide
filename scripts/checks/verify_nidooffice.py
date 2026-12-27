@@ -178,7 +178,18 @@ def main() -> int:
         )
         hybrid_summary = json.loads(hybrid_proc.stdout)
 
-        # Verify built-in MCP server against the Smart Hybrid output
+        # Verify accessibility alt-text was embedded on promoted MathType <v:shape alt="...">
+        with zipfile.ZipFile(hybrid_out, "r") as zf:
+            doc_xml = zf.read("word/document.xml").decode("utf-8", errors="replace")
+        if 'alt="' not in doc_xml:
+            raise RuntimeError("Expected accessibility alt=\"...\" attribute on MathType <v:shape> in hybrid output")
+
+        # Verify --alt-text CLI and built-in MCP server (audit_docx_equations + verify_equation)
+        alt_proc = run_checked([args.cli, "--alt-text", r"A^T x = \frac{1}{2}", "--json"])
+        alt_json = json.loads(alt_proc.stdout)
+        if "transpose" not in alt_json.get("alt_text", ""):
+            raise RuntimeError(f"Unexpected --alt-text output: {alt_json}")
+
         mcp_payload = "\n".join(
             [
                 json.dumps(
@@ -201,6 +212,17 @@ def main() -> int:
                         },
                     }
                 ),
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "verify_equation",
+                            "arguments": {"latex": "```latex\n$$A \\xrightarrow{f} B$$\n```"},
+                        },
+                    }
+                ),
             ]
         ) + "\n"
         mcp_proc = subprocess.run(
@@ -217,6 +239,10 @@ def main() -> int:
         audit_json = json.loads(audit_reply["result"]["content"][0]["text"])
         if not audit_json.get("nidooffice_ready"):
             raise RuntimeError(f"Smart Hybrid output was not nidooffice_ready: {audit_json}")
+        verify_reply = next(r for r in mcp_replies if r.get("id") == 3)
+        verify_json = json.loads(verify_reply["result"]["content"][0]["text"])
+        if not verify_json.get("valid"):
+            raise RuntimeError(f"MCP verify_equation failed: {verify_json}")
 
         results = [
             verify_in_nidooffice(args.nidooffice, emf_out, work / "render_emf"),

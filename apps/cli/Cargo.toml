@@ -16,6 +16,7 @@ log = { workspace = true }
 rayon = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 
 [dev-dependencies]
 eqntide = { workspace = true, features = ["test-support"] }

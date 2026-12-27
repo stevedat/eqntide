@@ -50,7 +50,7 @@ use crate::render::emf::render_emf_with_mtef;
 use crate::xml::{self, Element, Node};
 
 use super::consts::*;
-use super::ole_xml::{make_object_run, new_object_id};
+use super::ole_xml::new_object_id;
 use super::to_omml::{build_rel_map, collect_imagedata_rids};
 
 pub use batch_extract::extract_flat_opc_equations_in_order;

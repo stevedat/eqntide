@@ -30,6 +30,7 @@ pub(super) enum PreparedOutcome {
         ole_bin: Vec<u8>,
         preview: Option<Picture>,
         fallback: Option<Box<Element>>,
+        alt_text: Option<String>,
         rids: Vec<String>,
     },
 }
@@ -173,11 +174,16 @@ pub(super) fn prepare_item(
     } else {
         None
     };
+    let alt_text = {
+        let spoken = super::super::speech::mathml_to_alt_text(&mathml);
+        (!spoken.is_empty()).then_some(spoken)
+    };
     check_cancel(cancel)?;
     Ok(PreparedOutcome::Converted {
         ole_bin,
         preview,
         fallback,
+        alt_text,
         rids,
     })
 }

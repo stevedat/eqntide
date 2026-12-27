@@ -47,6 +47,8 @@ impl App {
         self.shortcut_capture = None;
         self.shortcut_capture_error = None;
         self.shortcut_conflict = None;
+        self.vision_url_input = settings.vision_url.clone().unwrap_or_default();
+        self.vision_model_input = settings.vision_model.clone().unwrap_or_default();
         self.persisted = settings;
         self.settings_dirty = false;
         self.sync_error_report_dir();
@@ -151,8 +153,63 @@ impl App {
                 }
                 ui.add_space(theme::SPACE_MD);
                 self.draw_keyboard_shortcuts_card(ui, tokens);
+                ui.add_space(theme::SPACE_MD);
+                self.draw_vision_ocr_card(ui, tokens);
             },
         );
+    }
+
+    fn draw_vision_ocr_card(&mut self, ui: &mut egui::Ui, tokens: ThemeTokens) {
+        ui::widgets::full_width_card(ui, tokens, |ui| {
+            ui.label(egui::RichText::new("Vision OCR (Image to Equation)").strong());
+            ui.add_space(theme::SPACE_XS);
+            ui.label(
+                egui::RichText::new(
+                    "Optional local or OpenAI-compatible Vision endpoint (Ollama, LM Studio, llama-server). Press Ctrl+Shift+K or F1 to run OCR from anywhere.",
+                )
+                .small()
+                .color(tokens.text_muted),
+            );
+            ui.add_space(theme::SPACE_SM);
+            egui::Grid::new("vision-ocr-settings")
+                .num_columns(2)
+                .spacing([theme::SPACE_MD, theme::SPACE_XS])
+                .show(ui, |ui| {
+                    ui.label("Endpoint URL");
+                    let url_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.vision_url_input)
+                            .desired_width(340.0)
+                            .hint_text(crate::runtime::DEFAULT_VISION_URL),
+                    );
+                    if url_resp.changed() {
+                        let trimmed = self.vision_url_input.trim();
+                        self.persisted.vision_url =
+                            (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                        self.settings_dirty = true;
+                    }
+                    ui.end_row();
+
+                    ui.label("Model");
+                    let model_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.vision_model_input)
+                            .desired_width(220.0)
+                            .hint_text(crate::runtime::DEFAULT_VISION_MODEL),
+                    );
+                    if model_resp.changed() {
+                        let trimmed = self.vision_model_input.trim();
+                        self.persisted.vision_model =
+                            (!trimmed.is_empty()).then(|| trimmed.to_owned());
+                        self.settings_dirty = true;
+                    }
+                    ui.end_row();
+                });
+            ui.add_space(theme::SPACE_SM);
+            ui.add_enabled_ui(!self.vision_ocr_busy, |ui| {
+                if ui::widgets::standard_button(ui, "OCR Equation from Image…").clicked() {
+                    self.spawn_vision_ocr_picker();
+                }
+            });
+        });
     }
 
     fn draw_app_background_card(&mut self, ui: &mut egui::Ui, tokens: ThemeTokens) {

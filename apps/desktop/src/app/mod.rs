@@ -36,6 +36,7 @@ mod batch_rows;
 mod batch_state;
 mod batch_ui;
 mod canvas;
+mod command_palette;
 mod dialogs;
 mod events;
 mod gpu;
@@ -247,6 +248,20 @@ pub struct App {
     pub(super) latex_parsing: Option<u64>,
     /// Validation/parse error from the LaTeX source editor.
     pub(super) latex_error: Option<String>,
+    /// Preview-only auto-mended AST rendered while typing incomplete LaTeX without mutating `editor`.
+    pub(super) preview_mended: Option<eqntide::MathNode>,
+    /// Selected index in the `LaTeX source` inline backslash autocomplete popup.
+    pub(super) latex_ac_selected: usize,
+    /// Prefix dismissed with Escape inside the `LaTeX source` autocomplete popup.
+    pub(super) latex_ac_dismissed_prefix: Option<String>,
+    /// Open fuzzy Command Palette modal (`Ctrl+Shift+K` / `F1`), if any.
+    pub(in crate::app) command_palette: Option<command_palette::CommandPaletteState>,
+    /// True while a background Vision OCR image transcription request is running.
+    pub(super) vision_ocr_busy: bool,
+    /// Editable Settings buffer for custom Vision OCR endpoint URL.
+    pub(super) vision_url_input: String,
+    /// Editable Settings buffer for custom Vision OCR model name.
+    pub(super) vision_model_input: String,
     /// Validation/parse error from the canvas inline `\command` popup.
     pub(super) command_error: Option<String>,
     /// Active IME preedit composition string on the equation canvas.
@@ -519,6 +534,13 @@ impl App {
             latex_deadline: None,
             latex_parsing: None,
             latex_error: None,
+            preview_mended: None,
+            latex_ac_selected: 0,
+            latex_ac_dismissed_prefix: None,
+            command_palette: None,
+            vision_ocr_busy: false,
+            vision_url_input: String::new(),
+            vision_model_input: String::new(),
             command_error: None,
             session: None,
             session_operation: None,
@@ -640,6 +662,7 @@ impl App {
             self.shortcut_capture = None;
             self.shortcut_capture_error = None;
         }
+        self.handle_command_palette_shortcut(&ctx);
         self.suppress_text_edit_readline_chords(&ctx);
         let save_requested = if self.shortcut_capture.is_some() || self.shortcut_conflict.is_some()
         {
@@ -676,6 +699,7 @@ impl App {
         }
         self.draw_batch_details(&ctx);
         self.draw_matrix_dialog(&ctx);
+        self.draw_command_palette(&ctx);
         self.draw_shortcut_conflict_dialog(&ctx);
         self.sync_render(&ctx);
         self.draw_dialogs(&ctx);

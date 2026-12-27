@@ -125,6 +125,23 @@ pub fn make_object_run(
     height_pt: f32,
     depth_pt: f32,
 ) -> Element {
+    make_object_run_with_alt(
+        ole_rid, img_rid, shape_id, obj_id, width_pt, height_pt, depth_pt, None,
+    )
+}
+
+/// Like [`make_object_run`], optionally embedding natural spoken accessibility `alt` text on `<v:shape>`.
+#[allow(clippy::too_many_arguments)]
+pub fn make_object_run_with_alt(
+    ole_rid: &str,
+    img_rid: &str,
+    shape_id: &str,
+    obj_id: &str,
+    width_pt: f32,
+    height_pt: f32,
+    depth_pt: f32,
+    alt_text: Option<&str>,
+) -> Element {
     let dxa_w = ((width_pt * 20.0).round() as i64).max(1);
     let dxa_h = ((height_pt * 20.0).round() as i64).max(1);
     // Half-points; negative lowers the picture so its baseline meets the text's.
@@ -158,6 +175,9 @@ pub fn make_object_run(
             dxa_h as f64 / 20.0
         ),
     );
+    if let Some(alt) = alt_text.map(str::trim).filter(|s| !s.is_empty()) {
+        shape.set_attr(None, None, "alt", alt);
+    }
     shape.set_attr(Some(NS_O), Some("o"), "ole", "");
     let mut img = Element::new(Some(NS_V), Some("v"), "imagedata");
     img.set_attr(Some(NS_R), Some("r"), "id", img_rid);

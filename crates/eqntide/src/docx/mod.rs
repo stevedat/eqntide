@@ -39,6 +39,7 @@ mod options;
 mod package;
 mod parse_latex;
 mod pipeline;
+mod speech;
 mod to_omml;
 
 pub use discovery::{collect_docx_files_recursive, is_docx_file};
@@ -57,7 +58,10 @@ pub use nidooffice::{
     extract_docx_equations_bytes, needs_mathtype_for_nidooffice, nidooffice_mathtype_reason,
     ExtractOptions, ExtractedEquation, NidoOfficeOptions, NidoOfficeSummary,
 };
-pub use ole_xml::{make_object_run, make_ole_xml, make_reset_run, sanitize_document_baselines};
+pub use ole_xml::{
+    make_object_run, make_object_run_with_alt, make_ole_xml, make_reset_run,
+    sanitize_document_baselines,
+};
 pub use options::{
     ConversionSummary, EmbedMode, EquationDiagnostic, Options, PreviewFormat, ToOmmlOptions,
     DEFAULT_FONT_PT,
@@ -68,6 +72,7 @@ pub use pipeline::{
     convert, convert_bytes, convert_bytes_with, convert_bytes_with_cancel,
     convert_bytes_with_diagnostics, convert_with, convert_with_cancel, convert_with_diagnostics,
 };
+pub use speech::mathml_to_alt_text;
 pub use to_omml::{
     convert_bytes_to_omml, convert_bytes_to_omml_with, convert_bytes_to_omml_with_cancel,
     convert_bytes_to_omml_with_diagnostics, convert_to_omml, convert_to_omml_with,

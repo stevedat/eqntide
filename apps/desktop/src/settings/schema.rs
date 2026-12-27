@@ -170,6 +170,29 @@ const SETTINGS_SCHEMA: &[SettingSpec] = &[
                 .and_then(sanitize_error_report_dir);
         },
     ),
+    SettingSpec::custom(
+        "vision_url",
+        |settings, value| {
+            settings.vision_url = value.and_then(Value::as_str).and_then(sanitize_vision_url);
+        },
+        |settings| {
+            settings.vision_url = settings.vision_url.as_deref().and_then(sanitize_vision_url);
+        },
+    ),
+    SettingSpec::custom(
+        "vision_model",
+        |settings, value| {
+            settings.vision_model = value
+                .and_then(Value::as_str)
+                .and_then(sanitize_vision_model);
+        },
+        |settings| {
+            settings.vision_model = settings
+                .vision_model
+                .as_deref()
+                .and_then(sanitize_vision_model);
+        },
+    ),
 ];
 
 /// Merge only intersecting keys from `raw` into a validated [`Settings`] instance.
@@ -517,6 +540,26 @@ fn merge_palette_shortcuts(value: Option<&Value>) -> BTreeMap<String, Option<Str
         }
     }
     shortcuts::sanitize_overrides(&parsed)
+}
+
+fn sanitize_vision_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 {
+        return None;
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        Some(trimmed.to_owned())
+    } else {
+        None
+    }
+}
+
+fn sanitize_vision_model(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return None;
+    }
+    Some(trimmed.to_owned())
 }
 
 fn noop_sanitize(_settings: &mut Settings) {}

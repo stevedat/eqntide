@@ -205,6 +205,180 @@ class NidoOfficeCompanionTests(unittest.TestCase):
             self.assertEqual(applied_ops[0]["target"]["slide"], 1)
             self.assertEqual(applied_ops[0]["latex"], r"\frac{a}{b}")
 
+    def test_sanitize_vision_table_html_strips_fences_and_scripts(self):
+        raw = '```html\n<table><tr><th onclick="evil()">Metric</th><th>Formula</th></tr><tr><td>Energy</td><td>$E=mc^2$</td></tr></table><script>alert(1)</script>\n```'
+        cleaned = nidooffice_companion.sanitize_vision_table_html(raw)
+        self.assertTrue(cleaned.startswith("<table>"))
+        self.assertNotIn("script", cleaned.lower())
+        self.assertNotIn("onclick", cleaned.lower())
+        self.assertIn("$E=mc^2$", cleaned)
+
+    def test_import_tex_converts_sections_tables_and_math_into_nidooffice_docx(self):
+        tex = r"""
+\title{Sample Paper}
+\author{EqnTide Team}
+\begin{document}
+\maketitle
+\section{Introduction}
+Energy is $E = mc^2$ and \textbf{important}.
+\begin{tabular}{lc}
+\toprule
+Name & Value \\
+\midrule
+Morphism & $A \xrightarrow{f} B$ \\
+\bottomrule
+\end{tabular}
+\begin{align*}
+a &= b + c
+\end{align*}
+\end{document}
+"""
+        html_out = nidooffice_companion.tex_document_to_html(tex)
+        self.assertIn("<h1>Sample Paper</h1>", html_out)
+        self.assertIn("<h1>Introduction</h1>", html_out)
+        self.assertIn("<b>important</b>", html_out)
+        self.assertIn("<table>", html_out)
+        self.assertIn(r"\xrightarrow{f}", html_out)
+        self.assertIn(r"\begin{aligned}", html_out)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src_tex = tmp_path / "paper.tex"
+            src_tex.write_text(tex, encoding="utf-8")
+            out_docx = tmp_path / "paper.docx"
+
+            def fake_run(cmd, *, stdin_text=None, check=True):
+                if "create" in cmd:
+                    Path(cmd[cmd.index("--out") + 1]).write_bytes(b"PK\x03\x04draft")
+                    return mock.Mock(returncode=0, stdout='{"status":"ok"}', stderr="")
+                if "--profile" in cmd:
+                    Path(cmd[cmd.index("-o") + 1]).write_bytes(b"PK\x03\x04hybrid")
+                    return mock.Mock(
+                        returncode=0,
+                        stdout=json.dumps({"status": "ok", "target": "nidooffice", "found": 3, "converted": 3}),
+                        stderr="",
+                    )
+                if "check" in cmd:
+                    return mock.Mock(returncode=0, stdout='{"status":"ok","errors":0}', stderr="")
+                raise AssertionError(f"Unexpected cmd: {cmd}")
+
+            buf = io.StringIO()
+            with mock.patch.object(nidooffice_companion, "run_cmd", side_effect=fake_run), mock.patch(
+                "sys.stdout", buf
+            ):
+                code = nidooffice_companion.main(
+                    [
+                        "--eqntide-cli",
+                        "eqntide-cli",
+                        "--nidooffice",
+                        "nidooffice",
+                        "import-tex",
+                        str(src_tex),
+                        "-o",
+                        str(out_docx),
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertTrue(out_docx.is_file())
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["status"], "ok")
+
+    def test_slides_diagram_computes_non_overlapping_layout_and_connectors(self):
+        spec = {
+            "title": "Math Pipeline",
+            "direction": "right",
+            "nodes": [
+                {"id": "a", "label": "Source", "shape": "roundRect", "color": "blue"},
+                {"id": "b", "label": "EqnTide", "shape": "roundRect", "color": "purple"},
+                {"id": "c", "label": "NidoOffice", "shape": "roundRect", "color": "green"},
+            ],
+            "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}],
+        }
+        ops, order, edges = nidooffice_companion.layout_diagram_ops(spec, 0)
+        self.assertEqual(len(ops), 4)  # 1 title + 3 nodes
+        self.assertEqual(order, ["__title__", "a", "b", "c"])
+        # Verify strictly increasing X coordinates across the 3 layers (no overlap)
+        xs = [op["offset"]["x"] for op in ops[1:]]
+        self.assertTrue(xs[0] < xs[1] < xs[2], f"Expected strictly increasing x: {xs}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            deck = tmp_path / "deck.pptx"
+            deck.write_bytes(b"PK\x03\x04pptx")
+            spec_file = tmp_path / "diagram.json"
+            spec_file.write_text(json.dumps(spec), encoding="utf-8")
+            captured = []
+
+            def fake_run(cmd, *, stdin_text=None, check=True):
+                if "read" in cmd:
+                    return mock.Mock(
+                        returncode=0,
+                        stdout=json.dumps(
+                            {
+                                "detail": {
+                                    "pages": [
+                                        {
+                                            "index": 0,
+                                            "elements": [
+                                                {"id": "e_1"},
+                                                {"id": "e_2"},
+                                                {"id": "e_3"},
+                                                {"id": "e_4"},
+                                            ],
+                                        }
+                                    ]
+                                }
+                            }
+                        ),
+                        stderr="",
+                    )
+                if "apply" in cmd:
+                    batch = json.loads(stdin_text)
+                    captured.append(batch)
+                    if batch[0]["op"] == "addElement":
+                        return mock.Mock(
+                            returncode=0,
+                            stdout=json.dumps(
+                                {
+                                    "detail": {
+                                        "records": [
+                                            {"op": "addElement", "created": ["spnew_1"]},
+                                            {"op": "addElement", "created": ["spnew_2"]},
+                                            {"op": "addElement", "created": ["spnew_3"]},
+                                            {"op": "addElement", "created": ["spnew_4"]},
+                                        ]
+                                    }
+                                }
+                            ),
+                            stderr="",
+                        )
+                    return mock.Mock(returncode=0, stdout='{"status":"ok"}', stderr="")
+                if "audit" in cmd:
+                    return mock.Mock(returncode=0, stdout='{"findings":[]}', stderr="")
+                raise AssertionError(f"Unexpected cmd: {cmd}")
+
+            buf = io.StringIO()
+            with mock.patch.object(nidooffice_companion, "run_cmd", side_effect=fake_run), mock.patch(
+                "sys.stdout", buf
+            ):
+                code = nidooffice_companion.main(
+                    [
+                        "--nidooffice",
+                        "nidooffice",
+                        "slides-diagram",
+                        str(deck),
+                        "--spec",
+                        str(spec_file),
+                        "--slide",
+                        "0",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertEqual(len(captured), 2)
+            self.assertEqual(captured[1][0]["op"], "addConnector")
+            self.assertEqual(captured[1][0]["from"], "e_2")
+            self.assertEqual(captured[1][0]["to"], "e_3")
+
 
 if __name__ == "__main__":
     unittest.main()

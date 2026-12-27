@@ -111,6 +111,9 @@ pub struct ExtractedEquation {
     /// Decoded MathML representation when decoding succeeded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mathml: Option<String>,
+    /// Natural spoken accessibility alt-text derived from the equation AST.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
     /// Recommended NidoOffice representation (`"omml"` or `"mathtype"`).
     pub nidooffice_recommended: String,
     /// Explanation when `"mathtype"` is recommended over native OMML for NidoOffice.
@@ -579,6 +582,7 @@ fn push_extracted(
     match decoded {
         Ok(math) => {
             let reason = nidooffice_mathtype_reason(&math);
+            let spoken = super::speech::mathml_to_alt_text(&math);
             out.push(ExtractedEquation {
                 index,
                 part: part.to_owned(),
@@ -586,6 +590,7 @@ fn push_extracted(
                 source_kind: source_kind.to_owned(),
                 latex: Some(math.to_latex()),
                 mathml: Some(math.to_xml()),
+                alt_text: (!spoken.is_empty()).then_some(spoken),
                 nidooffice_recommended: if reason.is_some() {
                     "mathtype".to_owned()
                 } else {
@@ -604,6 +609,7 @@ fn push_extracted(
                 source_kind: source_kind.to_owned(),
                 latex: None,
                 mathml: None,
+                alt_text: None,
                 nidooffice_recommended: "mathtype".to_owned(),
                 nidooffice_reason: Some("decode error".to_owned()),
                 hidden_in_nidooffice,

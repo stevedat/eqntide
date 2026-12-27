@@ -88,7 +88,7 @@ jobs:
         run: |
           ./target/${{ matrix.target }}/release/eqntide-cli --version
           ./target/${{ matrix.target }}/release/eqntide-desktop --version
-          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | ./target/${{ matrix.target }}/release/eqntide-cli --mcp | grep -Fq '"convert_docx"'
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | ./target/${{ matrix.target }}/release/eqntide-cli --mcp | grep -Fq '"verify_equation"'
       - name: Windows executable smoke
         if: runner.os == 'Windows'
         shell: pwsh
@@ -96,7 +96,7 @@ jobs:
           & "target/${{ matrix.target }}/release/eqntide-cli.exe" --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $mcpOut = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | & "target/${{ matrix.target }}/release/eqntide-cli.exe" --mcp
-          if ($LASTEXITCODE -ne 0 -or ($mcpOut -notmatch '"convert_docx"')) { throw "MCP smoke failed: $mcpOut" }
+          if ($LASTEXITCODE -ne 0 -or ($mcpOut -notmatch '"verify_equation"')) { throw "MCP smoke failed: $mcpOut" }
           $desktop = Start-Process -FilePath "target/${{ matrix.target }}/release/eqntide-desktop.exe" -ArgumentList '--version' -PassThru -Wait
           if ($desktop.ExitCode -ne 0) { exit $desktop.ExitCode }
       - name: macOS executable smoke
@@ -108,7 +108,7 @@ jobs:
           if [[ ("${host_arch}" == "x86_64" && "${TARGET}" == "x86_64-apple-darwin") || ("${host_arch}" == "arm64" && "${TARGET}" == "aarch64-apple-darwin") ]]; then
             "./target/${TARGET}/release/eqntide-cli" --version
             "./target/${TARGET}/release/eqntide-desktop" --version
-            printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | "./target/${TARGET}/release/eqntide-cli" --mcp | grep -Fq '"convert_docx"'
+            printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | "./target/${TARGET}/release/eqntide-cli" --mcp | grep -Fq '"verify_equation"'
           else
             file "./target/${TARGET}/release/eqntide-cli" "./target/${TARGET}/release/eqntide-desktop"
           fi
